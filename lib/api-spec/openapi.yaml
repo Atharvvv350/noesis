@@ -2,14 +2,22 @@ openapi: 3.1.0
 info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
-  version: 0.1.0
-  description: API specification
+  version: 1.0.0
+  description: Noted.AI API specification
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: notebooks
+    description: Notebook management
+  - name: notes
+    description: Note management
+  - name: ai
+    description: AI features (chat, OCR, embeddings)
+  - name: user
+    description: User profile and settings
 paths:
   /healthz:
     get:
@@ -24,6 +32,307 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  # ── User / Profile ─────────────────────────────────────────────────────────
+  /me:
+    get:
+      operationId: getProfile
+      tags: [user]
+      summary: Get current user profile
+      responses:
+        "200":
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+    patch:
+      operationId: updateProfile
+      tags: [user]
+      summary: Update user profile (BYOK keys, settings)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProfileUpdate"
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+
+  # ── Notebooks ───────────────────────────────────────────────────────────────
+  /notebooks:
+    get:
+      operationId: listNotebooks
+      tags: [notebooks]
+      summary: List all notebooks for the current user
+      responses:
+        "200":
+          description: List of notebooks
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Notebook"
+    post:
+      operationId: createNotebook
+      tags: [notebooks]
+      summary: Create a new notebook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotebookInput"
+      responses:
+        "201":
+          description: Created notebook
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Notebook"
+
+  /notebooks/{notebookId}:
+    get:
+      operationId: getNotebook
+      tags: [notebooks]
+      summary: Get a single notebook
+      parameters:
+        - name: notebookId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Notebook
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Notebook"
+        "404":
+          description: Not found
+    patch:
+      operationId: updateNotebook
+      tags: [notebooks]
+      summary: Update a notebook
+      parameters:
+        - name: notebookId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotebookUpdate"
+      responses:
+        "200":
+          description: Updated notebook
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Notebook"
+    delete:
+      operationId: deleteNotebook
+      tags: [notebooks]
+      summary: Delete a notebook and all its notes
+      parameters:
+        - name: notebookId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+
+  /notebooks/{notebookId}/stats:
+    get:
+      operationId: getNotebookStats
+      tags: [notebooks]
+      summary: Get stats for a notebook (note count, word count, last edited)
+      parameters:
+        - name: notebookId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Notebook stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotebookStats"
+
+  # ── Notes ───────────────────────────────────────────────────────────────────
+  /notebooks/{notebookId}/notes:
+    get:
+      operationId: listNotes
+      tags: [notes]
+      summary: List all notes in a notebook
+      parameters:
+        - name: notebookId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of notes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Note"
+    post:
+      operationId: createNote
+      tags: [notes]
+      summary: Create a new note in a notebook
+      parameters:
+        - name: notebookId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteInput"
+      responses:
+        "201":
+          description: Created note
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+
+  /notes/{noteId}:
+    get:
+      operationId: getNote
+      tags: [notes]
+      summary: Get a single note
+      parameters:
+        - name: noteId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Note
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+        "404":
+          description: Not found
+    patch:
+      operationId: updateNote
+      tags: [notes]
+      summary: Update a note (auto-triggers re-embedding)
+      parameters:
+        - name: noteId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteUpdate"
+      responses:
+        "200":
+          description: Updated note
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+    delete:
+      operationId: deleteNote
+      tags: [notes]
+      summary: Delete a note
+      parameters:
+        - name: noteId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+
+  /notes/{noteId}/embed:
+    post:
+      operationId: embedNote
+      tags: [ai]
+      summary: Generate/refresh vector embeddings for a note
+      parameters:
+        - name: noteId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Embedding status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmbedResult"
+
+  # ── AI ──────────────────────────────────────────────────────────────────────
+  /chat:
+    post:
+      operationId: chatWithNotebook
+      tags: [ai]
+      summary: Stream AI chat grounded in notebook notes (SSE)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatInput"
+      responses:
+        "200":
+          description: Server-sent event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+
+  /ocr:
+    post:
+      operationId: ocrImage
+      tags: [ai]
+      summary: Extract text from an uploaded image using OCR
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/OcrInput"
+      responses:
+        "200":
+          description: Extracted text
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OcrResult"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +343,218 @@ components:
       required:
         - status
 
+    # ── User ──────────────────────────────────────────────────────────────────
+    Profile:
+      type: object
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+        has_byok_gemini:
+          type: boolean
+        has_byok_openai:
+          type: boolean
+        created_at:
+          type: string
+      required:
+        - id
+        - email
+        - has_byok_gemini
+        - has_byok_openai
+        - created_at
+
+    ProfileUpdate:
+      type: object
+      properties:
+        byok_gemini_key:
+          type: ["string", "null"]
+        byok_openai_key:
+          type: ["string", "null"]
+
+    # ── Notebooks ─────────────────────────────────────────────────────────────
+    Notebook:
+      type: object
+      properties:
+        id:
+          type: string
+        user_id:
+          type: string
+        title:
+          type: string
+        description:
+          type: ["string", "null"]
+        note_count:
+          type: number
+        created_at:
+          type: string
+        updated_at:
+          type: string
+      required:
+        - id
+        - user_id
+        - title
+        - note_count
+        - created_at
+        - updated_at
+
+    NotebookInput:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+        description:
+          type: string
+      required:
+        - title
+
+    NotebookUpdate:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+        description:
+          type: ["string", "null"]
+
+    NotebookStats:
+      type: object
+      properties:
+        notebook_id:
+          type: string
+        note_count:
+          type: number
+        word_count:
+          type: number
+        last_edited_at:
+          type: ["string", "null"]
+        embedded_count:
+          type: number
+      required:
+        - notebook_id
+        - note_count
+        - word_count
+        - embedded_count
+
+    # ── Notes ─────────────────────────────────────────────────────────────────
+    Note:
+      type: object
+      properties:
+        id:
+          type: string
+        notebook_id:
+          type: string
+        user_id:
+          type: string
+        title:
+          type: string
+        content:
+          type: string
+        plain_text:
+          type: string
+        is_embedded:
+          type: boolean
+        created_at:
+          type: string
+        updated_at:
+          type: string
+      required:
+        - id
+        - notebook_id
+        - user_id
+        - title
+        - content
+        - plain_text
+        - is_embedded
+        - created_at
+        - updated_at
+
+    NoteInput:
+      type: object
+      properties:
+        title:
+          type: string
+        content:
+          type: string
+        plain_text:
+          type: string
+      required:
+        - title
+
+    NoteUpdate:
+      type: object
+      properties:
+        title:
+          type: string
+        content:
+          type: string
+        plain_text:
+          type: string
+
+    # ── AI ────────────────────────────────────────────────────────────────────
+    ChatInput:
+      type: object
+      properties:
+        notebook_id:
+          type: string
+        message:
+          type: string
+        history:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatMessage"
+      required:
+        - notebook_id
+        - message
+
+    ChatMessage:
+      type: object
+      properties:
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+      required:
+        - role
+        - content
+
+    OcrInput:
+      type: object
+      properties:
+        image_base64:
+          type: string
+          description: Base64-encoded image data
+        mime_type:
+          type: string
+          description: MIME type of the image (e.g. image/png)
+      required:
+        - image_base64
+        - mime_type
+
+    OcrResult:
+      type: object
+      properties:
+        text:
+          type: string
+        confidence:
+          type: string
+      required:
+        - text
+
+    EmbedResult:
+      type: object
+      properties:
+        note_id:
+          type: string
+        chunks_created:
+          type: number
+        skipped:
+          type: boolean
+        reason:
+          type: ["string", "null"]
+      required:
+        - note_id
+        - chunks_created
+        - skipped

@@ -1,0 +1,27 @@
+kind = "web"
+previewPath = "/"
+title = "Noted.AI"
+version = "1.0.0"
+id = "artifacts/noted-ai"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 19845
+
+[services.development]
+run = "pnpm --filter @workspace/noted-ai run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/noted-ai", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/noted-ai/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "19845"
+BASE_PATH = "/"
