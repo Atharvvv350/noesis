@@ -3,10 +3,12 @@
  * Do not edit manually.
  * Api
  * Noted.AI API specification
- * OpenAPI spec version: 0.1.0
+ * OpenAPI spec version: 1.0.0
  */
 
 export interface OcrResult {
   text: string;
   confidence?: string;
+  file_hash?: string;
+  cached?: boolean;
 }

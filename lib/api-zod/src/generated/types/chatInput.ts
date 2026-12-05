@@ -3,12 +3,14 @@
  * Do not edit manually.
  * Api
  * Noted.AI API specification
- * OpenAPI spec version: 0.1.0
+ * OpenAPI spec version: 1.0.0
  */
+import type { ChatInputMode } from './chatInputMode';
 import type { ChatMessage } from './chatMessage';
 
 export interface ChatInput {
   notebook_id: string;
   message: string;
+  mode?: ChatInputMode;
   history?: ChatMessage[];
 }

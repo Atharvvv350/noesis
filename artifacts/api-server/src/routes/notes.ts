@@ -1,19 +1,49 @@
 import { Router } from "express";
 import { requireAuth, type AuthenticatedRequest } from "../middlewares/auth.js";
 import { getDb } from "../lib/supabase.js";
+import {
+  clearInMemoryEmbeddingCooldown,
+  MIN_EMBED_WORDS,
+  syncNoteEmbeddings,
+} from "../lib/embedding-sync.js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 const router = Router();
 
-const lastEmbeddedMap = new Map<string, number>();
-const EMBEDDING_COOLDOWN_MS = 5 * 60 * 1000; // 5 minutes
+function scheduleBackgroundEmbed(params: {
+  db: SupabaseClient;
+  noteId: string;
+  notebookId: string;
+  userId: string;
+  plainText: string;
+}) {
+  const wordCount = params.plainText.trim().split(/\s+/).filter(Boolean).length;
+  if (wordCount < MIN_EMBED_WORDS) return;
+
+  setImmediate(async () => {
+    try {
+      await syncNoteEmbeddings({
+        db: params.db,
+        noteId: params.noteId,
+        notebookId: params.notebookId,
+        userId: params.userId,
+        plainText: params.plainText,
+        force: false,
+      });
+    } catch {
+      // Best-effort background indexing
+    }
+  });
+}
 
 /** GET /api/notebooks/:notebookId/notes */
 router.get("/notebooks/:notebookId/notes", requireAuth, async (req, res) => {
   const authReq = req as AuthenticatedRequest;
   const { userId } = authReq;
   const { notebookId } = req.params;
+  const db = getDb(authReq);
 
-  const { data, error } = await getDb(authReq)
+  const { data, error } = await db
     .from("notes")
     .select("id, notebook_id, user_id, title, content, plain_text, created_at, updated_at")
     .eq("notebook_id", notebookId)
@@ -25,13 +55,9 @@ router.get("/notebooks/:notebookId/notes", requireAuth, async (req, res) => {
     return;
   }
 
-  // Check which notes have embeddings
   const noteIds = (data ?? []).map((n: any) => n.id);
   const { data: embedded } = noteIds.length
-    ? await getDb(authReq)
-      .from("note_embeddings")
-      .select("note_id")
-      .in("note_id", noteIds)
+    ? await db.from("note_embeddings").select("note_id").in("note_id", noteIds)
     : { data: [] };
 
   const embeddedSet = new Set((embedded ?? []).map((e: any) => e.note_id));
@@ -40,7 +66,7 @@ router.get("/notebooks/:notebookId/notes", requireAuth, async (req, res) => {
     (data ?? []).map((n: any) => ({
       ...n,
       is_embedded: embeddedSet.has(n.id),
-    }))
+    })),
   );
 });
 
@@ -48,14 +74,15 @@ router.get("/notebooks/:notebookId/notes", requireAuth, async (req, res) => {
 router.post("/notebooks/:notebookId/notes", requireAuth, async (req, res) => {
   const authReq = req as AuthenticatedRequest;
   const { userId } = authReq;
-  const { notebookId } = req.params;
+  const notebookId = String(req.params.notebookId);
+  const db = getDb(authReq);
   const { title = "Untitled Note", content = "", plain_text = "" } = req.body as {
     title?: string;
     content?: string;
     plain_text?: string;
   };
 
-  const { data, error } = await getDb(authReq)
+  const { data, error } = await db
     .from("notes")
     .insert({
       notebook_id: notebookId,
@@ -72,33 +99,19 @@ router.post("/notebooks/:notebookId/notes", requireAuth, async (req, res) => {
     return;
   }
 
-  // Also update notebook updated_at
-  await getDb(authReq)
+  await db
     .from("notebooks")
     .update({ updated_at: new Date().toISOString() })
     .eq("id", notebookId)
     .eq("user_id", userId);
 
   if (plain_text && plain_text.trim().length > 0) {
-    setImmediate(async () => {
-      try {
-        const { generateEmbedding, chunkText } = await import("../lib/ai-service.js");
-        const chunks = chunkText(plain_text);
-        const embeddings = await Promise.all(
-          chunks.map(async (chunk, i) => ({
-            note_id: data.id,
-            notebook_id: notebookId,
-            user_id: userId,
-            chunk_content: chunk,
-            embedding: await generateEmbedding(chunk),
-            chunk_index: i,
-          }))
-        );
-        await getDb(authReq).from("note_embeddings").delete().eq("note_id", data.id);
-        await getDb(authReq).from("note_embeddings").insert(embeddings);
-      } catch {
-        // Silently fail — embeddings are best-effort
-      }
+    scheduleBackgroundEmbed({
+      db,
+      noteId: data.id,
+      notebookId,
+      userId,
+      plainText: plain_text,
     });
   }
 
@@ -110,8 +123,9 @@ router.get("/notes/:noteId", requireAuth, async (req, res) => {
   const authReq = req as AuthenticatedRequest;
   const { userId } = authReq;
   const noteId = String(req.params.noteId);
+  const db = getDb(authReq);
 
-  const { data, error } = await getDb(authReq)
+  const { data, error } = await db
     .from("notes")
     .select()
     .eq("id", noteId)
@@ -127,7 +141,7 @@ router.get("/notes/:noteId", requireAuth, async (req, res) => {
     return;
   }
 
-  const { count } = await getDb(authReq)
+  const { count } = await db
     .from("note_embeddings")
     .select("*", { count: "exact", head: true })
     .eq("note_id", noteId);
@@ -140,6 +154,7 @@ router.patch("/notes/:noteId", requireAuth, async (req, res) => {
   const authReq = req as AuthenticatedRequest;
   const { userId } = authReq;
   const noteId = String(req.params.noteId);
+  const db = getDb(authReq);
   const { title, content, plain_text } = req.body as {
     title?: string;
     content?: string;
@@ -153,14 +168,14 @@ router.patch("/notes/:noteId", requireAuth, async (req, res) => {
   if (content !== undefined) updates["content"] = content;
   if (plain_text !== undefined) updates["plain_text"] = plain_text;
 
-  const { data: existingNote } = await getDb(authReq)
+  const { data: existingNote } = await db
     .from("notes")
     .select("plain_text")
     .eq("id", noteId)
     .eq("user_id", userId)
     .maybeSingle();
 
-  const { data, error } = await getDb(authReq)
+  const { data, error } = await db
     .from("notes")
     .update(updates)
     .eq("id", noteId)
@@ -177,8 +192,6 @@ router.patch("/notes/:noteId", requireAuth, async (req, res) => {
     return;
   }
 
-  // Update notebook's updated_at and check embeddings count in parallel
-  const db = getDb(authReq);
   const [, { count }] = await Promise.all([
     db
       .from("notebooks")
@@ -191,40 +204,17 @@ router.patch("/notes/:noteId", requireAuth, async (req, res) => {
       .eq("note_id", noteId),
   ]);
 
-  // Only trigger background re-embedding if plain_text actually changed, has enough words, and is not on cooldown
   const plainTextChanged =
     plain_text !== undefined && plain_text !== (existingNote?.plain_text ?? "");
 
   if (plainTextChanged) {
-    const wordCount = plain_text.split(/\s+/).filter(Boolean).length;
-    const now = Date.now();
-    const lastTime = lastEmbeddedMap.get(noteId) ?? 0;
-
-    if (wordCount >= 1 && now - lastTime > EMBEDDING_COOLDOWN_MS) {
-      lastEmbeddedMap.set(noteId, now);
-      // Fire and forget — don't await so the save responds immediately
-      setImmediate(async () => {
-        try {
-          const { generateEmbedding, chunkText } = await import("../lib/ai-service.js");
-          const chunks = chunkText(plain_text);
-          const embeddings = await Promise.all(
-            chunks.map(async (chunk, i) => ({
-              note_id: noteId,
-              notebook_id: data.notebook_id,
-              user_id: userId,
-              chunk_content: chunk,
-              embedding: await generateEmbedding(chunk),
-              chunk_index: i,
-            }))
-          );
-          // Delete old embeddings and insert new ones
-          await getDb(authReq).from("note_embeddings").delete().eq("note_id", noteId);
-          await getDb(authReq).from("note_embeddings").insert(embeddings);
-        } catch {
-          // Silently fail — embeddings are best-effort
-        }
-      });
-    }
+    scheduleBackgroundEmbed({
+      db,
+      noteId,
+      notebookId: data.notebook_id,
+      userId,
+      plainText: plain_text,
+    });
   }
 
   res.json({ ...data, is_embedded: (count ?? 0) > 0 });
@@ -247,9 +237,8 @@ router.delete("/notes/:noteId", requireAuth, async (req, res) => {
     return;
   }
 
-  lastEmbeddedMap.delete(noteId);
+  clearInMemoryEmbeddingCooldown(noteId);
   res.status(204).send();
 });
 
 export default router;
-

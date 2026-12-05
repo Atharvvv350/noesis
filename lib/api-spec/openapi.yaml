@@ -64,6 +64,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/Profile"
 
+  /me/verify-key:
+    post:
+      operationId: verifyApiKey
+      tags: [user]
+      summary: Verify a BYOK API key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyKeyInput"
+      responses:
+        "200":
+          description: Verification result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifyKeyResult"
+
   # ── Notebooks ───────────────────────────────────────────────────────────────
   /notebooks:
     get:
@@ -318,7 +337,7 @@ paths:
     post:
       operationId: ocrImage
       tags: [ai]
-      summary: Extract text from an uploaded image using OCR
+      summary: Extract text from an uploaded image or PDF using OCR
       requestBody:
         required: true
         content:
@@ -332,6 +351,84 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OcrResult"
+
+  /ai/action:
+    post:
+      operationId: runAiAction
+      tags: [ai]
+      summary: Run an AI writing/analysis action on note text
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiActionInput"
+      responses:
+        "200":
+          description: AI action output
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiActionResult"
+
+  /notebooks/{notebookId}/ocr-files:
+    get:
+      operationId: listOcrFiles
+      tags: [ai]
+      summary: List persisted OCR upload records for a notebook
+      parameters:
+        - name: notebookId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of OCR upload records
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OcrFileRecord"
+    post:
+      operationId: createOcrFile
+      tags: [ai]
+      summary: Persist an OCR upload record in a notebook
+      parameters:
+        - name: notebookId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OcrFileInput"
+      responses:
+        "201":
+          description: Created OCR file record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OcrFileRecord"
+
+  /ocr-files/{ocrFileId}:
+    delete:
+      operationId: deleteOcrFile
+      tags: [ai]
+      summary: Delete a persisted OCR upload record
+      parameters:
+        - name: ocrFileId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
 
 components:
   schemas:
@@ -355,6 +452,11 @@ components:
           type: boolean
         has_byok_openai:
           type: boolean
+        has_byok_claude:
+          type: boolean
+        preferred_ai_provider:
+          type: string
+          enum: [auto, gemini, openai, claude, ollama, webllm]
         created_at:
           type: string
       required:
@@ -362,6 +464,7 @@ components:
         - email
         - has_byok_gemini
         - has_byok_openai
+        - has_byok_claude
         - created_at
 
     ProfileUpdate:
@@ -371,6 +474,33 @@ components:
           type: ["string", "null"]
         byok_openai_key:
           type: ["string", "null"]
+        byok_claude_key:
+          type: ["string", "null"]
+        preferred_ai_provider:
+          type: string
+          enum: [auto, gemini, openai, claude, ollama, webllm]
+
+    VerifyKeyInput:
+      type: object
+      properties:
+        provider:
+          type: string
+          enum: [gemini, openai, claude]
+        apiKey:
+          type: string
+      required:
+        - provider
+        - apiKey
+
+    VerifyKeyResult:
+      type: object
+      properties:
+        valid:
+          type: boolean
+        error:
+          type: string
+      required:
+        - valid
 
     # ── Notebooks ─────────────────────────────────────────────────────────────
     Notebook:
@@ -500,6 +630,9 @@ components:
           type: string
         message:
           type: string
+        mode:
+          type: string
+          enum: [notebook, web]
         history:
           type: array
           items:
@@ -519,6 +652,92 @@ components:
       required:
         - role
         - content
+
+    AiActionInput:
+      type: object
+      properties:
+        action:
+          type: string
+          enum: [summarize, improve, fix_grammar, extract_tasks, expand, custom]
+        text:
+          type: string
+        custom_prompt:
+          type: string
+        notebook_id:
+          type: string
+      required:
+        - action
+        - text
+
+    AiActionResult:
+      type: object
+      properties:
+        result:
+          type: string
+        provider:
+          type: string
+      required:
+        - result
+        - provider
+
+    OcrFileRecord:
+      type: object
+      properties:
+        id:
+          type: string
+        notebook_id:
+          type: string
+        note_id:
+          type: ["string", "null"]
+        file_name:
+          type: string
+        mime_type:
+          type: string
+        file_size:
+          type: number
+        status:
+          type: string
+          enum: [success, error]
+        extracted_text:
+          type: ["string", "null"]
+        error_message:
+          type: ["string", "null"]
+        created_at:
+          type: string
+      required:
+        - id
+        - notebook_id
+        - file_name
+        - mime_type
+        - file_size
+        - status
+        - created_at
+
+    OcrFileInput:
+      type: object
+      properties:
+        note_id:
+          type: ["string", "null"]
+        file_name:
+          type: string
+        mime_type:
+          type: string
+        file_size:
+          type: number
+        file_hash:
+          type: ["string", "null"]
+        status:
+          type: string
+          enum: [success, error]
+        extracted_text:
+          type: ["string", "null"]
+        error_message:
+          type: ["string", "null"]
+      required:
+        - file_name
+        - mime_type
+        - file_size
+        - status
 
     OcrInput:
       type: object
@@ -540,6 +759,10 @@ components:
           type: string
         confidence:
           type: string
+        file_hash:
+          type: string
+        cached:
+          type: boolean
       required:
         - text
 

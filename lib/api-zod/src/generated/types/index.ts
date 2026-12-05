@@ -3,10 +3,14 @@
  * Do not edit manually.
  * Api
  * Noted.AI API specification
- * OpenAPI spec version: 0.1.0
+ * OpenAPI spec version: 1.0.0
  */
 
+export * from './aiActionInput';
+export * from './aiActionInputAction';
+export * from './aiActionResult';
 export * from './chatInput';
+export * from './chatInputMode';
 export * from './chatMessage';
 export * from './chatMessageRole';
 export * from './embedResult';
@@ -18,7 +22,16 @@ export * from './notebookStats';
 export * from './notebookUpdate';
 export * from './noteInput';
 export * from './noteUpdate';
+export * from './ocrFileInput';
+export * from './ocrFileInputStatus';
+export * from './ocrFileRecord';
+export * from './ocrFileRecordStatus';
 export * from './ocrInput';
 export * from './ocrResult';
 export * from './profile';
+export * from './profilePreferredAiProvider';
 export * from './profileUpdate';
+export * from './profileUpdatePreferredAiProvider';
+export * from './verifyKeyInput';
+export * from './verifyKeyInputProvider';
+export * from './verifyKeyResult';

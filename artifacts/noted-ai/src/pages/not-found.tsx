@@ -5,21 +5,23 @@ import { AlertCircle } from 'lucide-react';
 
 export default function NotFound() {
   return (
-    <div className="min-h-screen w-full flex items-center justify-center bg-background px-4">
-      <Card className="w-full max-w-md border-border/70 shadow-sm">
+    <main className="min-h-[100dvh] w-full flex items-center justify-center bg-background px-4">
+      <Card className="w-full max-w-md border-border shadow-sm">
         <CardContent className="pt-6">
-          <div className="mb-4 flex gap-2">
-            <AlertCircle className="h-8 w-8 text-red-500" />
-            <h1 className="text-2xl font-bold">404 Page Not Found</h1>
+          <div className="mb-3 flex items-center gap-2.5">
+            <AlertCircle className="h-7 w-7 text-destructive shrink-0" aria-hidden="true" />
+            <h1 className="text-2xl font-serif font-semibold">Page not found</h1>
           </div>
 
-          <p className="mt-4 text-sm text-muted-foreground">The page exists in the app, but the route does not match anything here.</p>
+          <p className="text-sm text-muted-foreground">
+            The page you are looking for does not exist or may have moved.
+          </p>
 
           <Button asChild className="mt-6">
             <Link href="/dashboard">Return to dashboard</Link>
           </Button>
         </CardContent>
       </Card>
-    </div>
+    </main>
   );
 }

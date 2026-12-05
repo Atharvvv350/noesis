@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Api
  * Noted.AI API specification
- * OpenAPI spec version: 0.1.0
+ * OpenAPI spec version: 1.0.0
  */
 import * as zod from 'zod';
 
@@ -25,6 +25,8 @@ export const GetProfileResponse = zod.object({
   "email": zod.string(),
   "has_byok_gemini": zod.boolean(),
   "has_byok_openai": zod.boolean(),
+  "has_byok_claude": zod.boolean(),
+  "preferred_ai_provider": zod.enum(['auto', 'gemini', 'openai', 'claude', 'ollama', 'webllm']).optional(),
   "created_at": zod.string()
 })
 
@@ -34,7 +36,9 @@ export const GetProfileResponse = zod.object({
  */
 export const UpdateProfileBody = zod.object({
   "byok_gemini_key": zod.string().nullish(),
-  "byok_openai_key": zod.string().nullish()
+  "byok_openai_key": zod.string().nullish(),
+  "byok_claude_key": zod.string().nullish(),
+  "preferred_ai_provider": zod.enum(['auto', 'gemini', 'openai', 'claude', 'ollama', 'webllm']).optional()
 })
 
 export const UpdateProfileResponse = zod.object({
@@ -42,7 +46,23 @@ export const UpdateProfileResponse = zod.object({
   "email": zod.string(),
   "has_byok_gemini": zod.boolean(),
   "has_byok_openai": zod.boolean(),
+  "has_byok_claude": zod.boolean(),
+  "preferred_ai_provider": zod.enum(['auto', 'gemini', 'openai', 'claude', 'ollama', 'webllm']).optional(),
   "created_at": zod.string()
+})
+
+
+/**
+ * @summary Verify a BYOK API key
+ */
+export const VerifyApiKeyBody = zod.object({
+  "provider": zod.enum(['gemini', 'openai', 'claude']),
+  "apiKey": zod.string()
+})
+
+export const VerifyApiKeyResponse = zod.object({
+  "valid": zod.boolean(),
+  "error": zod.string().optional()
 })
 
 
@@ -277,6 +297,7 @@ export const EmbedNoteResponse = zod.object({
 export const ChatWithNotebookBody = zod.object({
   "notebook_id": zod.string(),
   "message": zod.string(),
+  "mode": zod.enum(['notebook', 'web']).optional(),
   "history": zod.array(zod.object({
   "role": zod.enum(['user', 'assistant']),
   "content": zod.string()
@@ -287,7 +308,7 @@ export const ChatWithNotebookResponse = zod.unknown()
 
 
 /**
- * @summary Extract text from an uploaded image using OCR
+ * @summary Extract text from an uploaded image or PDF using OCR
  */
 export const OcrImageBody = zod.object({
   "image_base64": zod.string().describe('Base64-encoded image data'),
@@ -296,7 +317,89 @@ export const OcrImageBody = zod.object({
 
 export const OcrImageResponse = zod.object({
   "text": zod.string(),
-  "confidence": zod.string().optional()
+  "confidence": zod.string().optional(),
+  "file_hash": zod.string().optional(),
+  "cached": zod.boolean().optional()
 })
+
+
+/**
+ * @summary Run an AI writing/analysis action on note text
+ */
+export const RunAiActionBody = zod.object({
+  "action": zod.enum(['summarize', 'improve', 'fix_grammar', 'extract_tasks', 'expand', 'custom']),
+  "text": zod.string(),
+  "custom_prompt": zod.string().optional(),
+  "notebook_id": zod.string().optional()
+})
+
+export const RunAiActionResponse = zod.object({
+  "result": zod.string(),
+  "provider": zod.string()
+})
+
+
+/**
+ * @summary List persisted OCR upload records for a notebook
+ */
+export const ListOcrFilesParams = zod.object({
+  "notebookId": zod.coerce.string()
+})
+
+export const ListOcrFilesResponseItem = zod.object({
+  "id": zod.string(),
+  "notebook_id": zod.string(),
+  "note_id": zod.string().nullish(),
+  "file_name": zod.string(),
+  "mime_type": zod.string(),
+  "file_size": zod.number(),
+  "status": zod.enum(['success', 'error']),
+  "extracted_text": zod.string().nullish(),
+  "error_message": zod.string().nullish(),
+  "created_at": zod.string()
+})
+export const ListOcrFilesResponse = zod.array(ListOcrFilesResponseItem)
+
+
+/**
+ * @summary Persist an OCR upload record in a notebook
+ */
+export const CreateOcrFileParams = zod.object({
+  "notebookId": zod.coerce.string()
+})
+
+export const CreateOcrFileBody = zod.object({
+  "note_id": zod.string().nullish(),
+  "file_name": zod.string(),
+  "mime_type": zod.string(),
+  "file_size": zod.number(),
+  "file_hash": zod.string().nullish(),
+  "status": zod.enum(['success', 'error']),
+  "extracted_text": zod.string().nullish(),
+  "error_message": zod.string().nullish()
+})
+
+export const CreateOcrFileResponse = zod.object({
+  "id": zod.string(),
+  "notebook_id": zod.string(),
+  "note_id": zod.string().nullish(),
+  "file_name": zod.string(),
+  "mime_type": zod.string(),
+  "file_size": zod.number(),
+  "status": zod.enum(['success', 'error']),
+  "extracted_text": zod.string().nullish(),
+  "error_message": zod.string().nullish(),
+  "created_at": zod.string()
+})
+
+
+/**
+ * @summary Delete a persisted OCR upload record
+ */
+export const DeleteOcrFileParams = zod.object({
+  "ocrFileId": zod.coerce.string()
+})
+
+export const DeleteOcrFileResponse = zod.void()
 
 

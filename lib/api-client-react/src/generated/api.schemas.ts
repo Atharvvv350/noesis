@@ -3,25 +3,73 @@
  * Do not edit manually.
  * Api
  * Noted.AI API specification
- * OpenAPI spec version: 0.1.0
+ * OpenAPI spec version: 1.0.0
  */
 export interface HealthStatus {
   status: string;
 }
+
+export type ProfilePreferredAiProvider = typeof ProfilePreferredAiProvider[keyof typeof ProfilePreferredAiProvider];
+
+
+export const ProfilePreferredAiProvider = {
+  auto: 'auto',
+  gemini: 'gemini',
+  openai: 'openai',
+  claude: 'claude',
+  ollama: 'ollama',
+  webllm: 'webllm',
+} as const;
 
 export interface Profile {
   id: string;
   email: string;
   has_byok_gemini: boolean;
   has_byok_openai: boolean;
+  has_byok_claude: boolean;
+  preferred_ai_provider?: ProfilePreferredAiProvider;
   created_at: string;
 }
+
+export type ProfileUpdatePreferredAiProvider = typeof ProfileUpdatePreferredAiProvider[keyof typeof ProfileUpdatePreferredAiProvider];
+
+
+export const ProfileUpdatePreferredAiProvider = {
+  auto: 'auto',
+  gemini: 'gemini',
+  openai: 'openai',
+  claude: 'claude',
+  ollama: 'ollama',
+  webllm: 'webllm',
+} as const;
 
 export interface ProfileUpdate {
   /** @nullable */
   byok_gemini_key?: string | null;
   /** @nullable */
   byok_openai_key?: string | null;
+  /** @nullable */
+  byok_claude_key?: string | null;
+  preferred_ai_provider?: ProfileUpdatePreferredAiProvider;
+}
+
+export type VerifyKeyInputProvider = typeof VerifyKeyInputProvider[keyof typeof VerifyKeyInputProvider];
+
+
+export const VerifyKeyInputProvider = {
+  gemini: 'gemini',
+  openai: 'openai',
+  claude: 'claude',
+} as const;
+
+export interface VerifyKeyInput {
+  provider: VerifyKeyInputProvider;
+  apiKey: string;
+}
+
+export interface VerifyKeyResult {
+  valid: boolean;
+  error?: string;
 }
 
 export interface Notebook {
@@ -81,6 +129,14 @@ export interface NoteUpdate {
   plain_text?: string;
 }
 
+export type ChatInputMode = typeof ChatInputMode[keyof typeof ChatInputMode];
+
+
+export const ChatInputMode = {
+  notebook: 'notebook',
+  web: 'web',
+} as const;
+
 export type ChatMessageRole = typeof ChatMessageRole[keyof typeof ChatMessageRole];
 
 
@@ -97,7 +153,79 @@ export interface ChatMessage {
 export interface ChatInput {
   notebook_id: string;
   message: string;
+  mode?: ChatInputMode;
   history?: ChatMessage[];
+}
+
+export type AiActionInputAction = typeof AiActionInputAction[keyof typeof AiActionInputAction];
+
+
+export const AiActionInputAction = {
+  summarize: 'summarize',
+  improve: 'improve',
+  fix_grammar: 'fix_grammar',
+  extract_tasks: 'extract_tasks',
+  expand: 'expand',
+  custom: 'custom',
+} as const;
+
+export interface AiActionInput {
+  action: AiActionInputAction;
+  text: string;
+  custom_prompt?: string;
+  notebook_id?: string;
+}
+
+export interface AiActionResult {
+  result: string;
+  provider: string;
+}
+
+export type OcrFileRecordStatus = typeof OcrFileRecordStatus[keyof typeof OcrFileRecordStatus];
+
+
+export const OcrFileRecordStatus = {
+  success: 'success',
+  error: 'error',
+} as const;
+
+export interface OcrFileRecord {
+  id: string;
+  notebook_id: string;
+  /** @nullable */
+  note_id?: string | null;
+  file_name: string;
+  mime_type: string;
+  file_size: number;
+  status: OcrFileRecordStatus;
+  /** @nullable */
+  extracted_text?: string | null;
+  /** @nullable */
+  error_message?: string | null;
+  created_at: string;
+}
+
+export type OcrFileInputStatus = typeof OcrFileInputStatus[keyof typeof OcrFileInputStatus];
+
+
+export const OcrFileInputStatus = {
+  success: 'success',
+  error: 'error',
+} as const;
+
+export interface OcrFileInput {
+  /** @nullable */
+  note_id?: string | null;
+  file_name: string;
+  mime_type: string;
+  file_size: number;
+  /** @nullable */
+  file_hash?: string | null;
+  status: OcrFileInputStatus;
+  /** @nullable */
+  extracted_text?: string | null;
+  /** @nullable */
+  error_message?: string | null;
 }
 
 export interface OcrInput {
@@ -110,6 +238,8 @@ export interface OcrInput {
 export interface OcrResult {
   text: string;
   confidence?: string;
+  file_hash?: string;
+  cached?: boolean;
 }
 
 export interface EmbedResult {

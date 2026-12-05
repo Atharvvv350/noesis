@@ -47,8 +47,6 @@ router.post("/notebooks", requireAuth, async (req, res) => {
     return;
   }
 
-  console.log(`[POST /api/notebooks] Creating notebook for user=${userId}, title="${title}"`);
-
   const { data, error } = await getDb(authReq)
     .from("notebooks")
     .insert({ user_id: userId, title: title.trim(), description: description ?? null })
@@ -56,12 +54,11 @@ router.post("/notebooks", requireAuth, async (req, res) => {
     .single();
 
   if (error) {
-    console.error(`[POST /api/notebooks] Supabase INSERT error:`, error);
+    req.log?.error({ error }, "Supabase INSERT notebook error");
     res.status(500).json({ error: error.message || "Failed to create notebook" });
     return;
   }
 
-  console.log(`[POST /api/notebooks] Successfully created notebook id=${data?.id}`);
   res.status(201).json({ ...data, note_count: 0 });
 });
 
@@ -162,12 +159,20 @@ router.get("/notebooks/:notebookId/stats", requireAuth, async (req, res) => {
   const authReq = req as AuthenticatedRequest;
   const { userId } = authReq;
   const { notebookId } = req.params;
+  const db = getDb(authReq);
 
-  const { data: notes, error } = await getDb(authReq)
-    .from("notes")
-    .select("id, plain_text, updated_at")
-    .eq("notebook_id", notebookId)
-    .eq("user_id", userId);
+  const [{ data: notes, error }, { data: embeddedRows }] = await Promise.all([
+    db
+      .from("notes")
+      .select("id, plain_text, updated_at")
+      .eq("notebook_id", notebookId)
+      .eq("user_id", userId),
+    db
+      .from("note_embeddings")
+      .select("note_id")
+      .eq("notebook_id", notebookId)
+      .eq("user_id", userId),
+  ]);
 
   if (error) {
     res.status(500).json({ error: error.message });
@@ -184,21 +189,15 @@ router.get("/notebooks/:notebookId/stats", requireAuth, async (req, res) => {
       .sort()
       .reverse()[0] ?? null;
 
-  // Count notes with embeddings
-  const { count: embeddedCount } = await getDb(authReq)
-    .from("note_embeddings")
-    .select("note_id", { count: "exact", head: true })
-    .eq("notebook_id", notebookId)
-    .eq("user_id", userId);
+  const distinctEmbeddedNotes = new Set((embeddedRows ?? []).map((row: any) => row.note_id)).size;
 
   res.json({
     notebook_id: notebookId,
     note_count: notes?.length ?? 0,
     word_count: wordCount,
     last_edited_at: lastEditedAt,
-    embedded_count: embeddedCount ?? 0,
+    embedded_count: distinctEmbeddedNotes,
   });
 });
 
 export default router;
-

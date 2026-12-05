@@ -57,3 +57,8 @@ Thumbs.db
 # Ignore non-pnpm lockfiles in pnpm workspace
 package-lock.json
 yarn.lock
+
+# Local AI agent skills & design tooling
+.agent/
+.agents/
+.impeccable/

@@ -3,12 +3,16 @@
  * Do not edit manually.
  * Api
  * Noted.AI API specification
- * OpenAPI spec version: 0.1.0
+ * OpenAPI spec version: 1.0.0
  */
+import type { ProfileUpdatePreferredAiProvider } from './profileUpdatePreferredAiProvider';
 
 export interface ProfileUpdate {
   /** @nullable */
   byok_gemini_key?: string | null;
   /** @nullable */
   byok_openai_key?: string | null;
+  /** @nullable */
+  byok_claude_key?: string | null;
+  preferred_ai_provider?: ProfileUpdatePreferredAiProvider;
 }

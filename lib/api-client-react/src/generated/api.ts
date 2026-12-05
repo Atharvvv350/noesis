@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Api
  * Noted.AI API specification
- * OpenAPI spec version: 0.1.0
+ * OpenAPI spec version: 1.0.0
  */
 import {
   useMutation,
@@ -20,6 +20,8 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AiActionInput,
+  AiActionResult,
   ChatInput,
   EmbedResult,
   HealthStatus,
@@ -30,10 +32,14 @@ import type {
   NotebookInput,
   NotebookStats,
   NotebookUpdate,
+  OcrFileInput,
+  OcrFileRecord,
   OcrInput,
   OcrResult,
   Profile,
-  ProfileUpdate
+  ProfileUpdate,
+  VerifyKeyInput,
+  VerifyKeyResult
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -287,6 +293,77 @@ export const useUpdateProfile = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getUpdateProfileMutationOptions(options));
+    }
+
+export const getVerifyApiKeyUrl = () => {
+
+
+
+
+  return `/api/me/verify-key`
+}
+
+/**
+ * @summary Verify a BYOK API key
+ */
+export const verifyApiKey = async (verifyKeyInput: VerifyKeyInput, options?: Parameters<typeof customFetch>[1]): Promise<VerifyKeyResult> => {
+
+  return customFetch<VerifyKeyResult>(getVerifyApiKeyUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(verifyKeyInput)
+  }
+);}
+
+
+
+
+
+export const getVerifyApiKeyMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verifyApiKey>>, TError,{data: BodyType<VerifyKeyInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof verifyApiKey>>, TError,{data: BodyType<VerifyKeyInput>}, TContext> => {
+
+const mutationKey = ['verifyApiKey'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof verifyApiKey>>, {data: BodyType<VerifyKeyInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  verifyApiKey(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VerifyApiKeyMutationResult = NonNullable<Awaited<ReturnType<typeof verifyApiKey>>>
+    export type VerifyApiKeyMutationBody = BodyType<VerifyKeyInput>
+    export type VerifyApiKeyMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Verify a BYOK API key
+ */
+export const useVerifyApiKey = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verifyApiKey>>, TError,{data: BodyType<VerifyKeyInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof verifyApiKey>>,
+        TError,
+        {data: BodyType<VerifyKeyInput>},
+        TContext
+      > => {
+      return useMutation(getVerifyApiKeyMutationOptions(options));
     }
 
 export const getListNotebooksUrl = () => {
@@ -1254,7 +1331,7 @@ export const getOcrImageUrl = () => {
 }
 
 /**
- * @summary Extract text from an uploaded image using OCR
+ * @summary Extract text from an uploaded image or PDF using OCR
  */
 export const ocrImage = async (ocrInput: OcrInput, options?: Parameters<typeof customFetch>[1]): Promise<OcrResult> => {
     const formData = new FormData();
@@ -1306,7 +1383,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type OcrImageMutationError = ErrorType<unknown>
 
     /**
- * @summary Extract text from an uploaded image using OCR
+ * @summary Extract text from an uploaded image or PDF using OCR
  */
 export const useOcrImage = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ocrImage>>, TError,{data: BodyType<OcrInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -1317,5 +1394,296 @@ export const useOcrImage = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getOcrImageMutationOptions(options));
+    }
+
+export const getRunAiActionUrl = () => {
+
+
+
+
+  return `/api/ai/action`
+}
+
+/**
+ * @summary Run an AI writing/analysis action on note text
+ */
+export const runAiAction = async (aiActionInput: AiActionInput, options?: Parameters<typeof customFetch>[1]): Promise<AiActionResult> => {
+
+  return customFetch<AiActionResult>(getRunAiActionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(aiActionInput)
+  }
+);}
+
+
+
+
+
+export const getRunAiActionMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runAiAction>>, TError,{data: BodyType<AiActionInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof runAiAction>>, TError,{data: BodyType<AiActionInput>}, TContext> => {
+
+const mutationKey = ['runAiAction'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof runAiAction>>, {data: BodyType<AiActionInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  runAiAction(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RunAiActionMutationResult = NonNullable<Awaited<ReturnType<typeof runAiAction>>>
+    export type RunAiActionMutationBody = BodyType<AiActionInput>
+    export type RunAiActionMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Run an AI writing/analysis action on note text
+ */
+export const useRunAiAction = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runAiAction>>, TError,{data: BodyType<AiActionInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof runAiAction>>,
+        TError,
+        {data: BodyType<AiActionInput>},
+        TContext
+      > => {
+      return useMutation(getRunAiActionMutationOptions(options));
+    }
+
+export const getListOcrFilesUrl = (notebookId: string,) => {
+
+
+
+
+  return `/api/notebooks/${notebookId}/ocr-files`
+}
+
+/**
+ * @summary List persisted OCR upload records for a notebook
+ */
+export const listOcrFiles = async (notebookId: string, options?: Parameters<typeof customFetch>[1]): Promise<OcrFileRecord[]> => {
+
+  return customFetch<OcrFileRecord[]>(getListOcrFilesUrl(notebookId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListOcrFilesQueryKey = (notebookId: string,) => {
+    return [
+    `/api/notebooks/${notebookId}/ocr-files`
+    ] as const;
+    }
+
+
+export const getListOcrFilesQueryOptions = <TData = Awaited<ReturnType<typeof listOcrFiles>>, TError = ErrorType<unknown>>(notebookId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listOcrFiles>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListOcrFilesQueryKey(notebookId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listOcrFiles>>> = ({ signal }) => listOcrFiles(notebookId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: notebookId !== null && notebookId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listOcrFiles>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListOcrFilesQueryResult = NonNullable<Awaited<ReturnType<typeof listOcrFiles>>>
+export type ListOcrFilesQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary List persisted OCR upload records for a notebook
+ */
+
+export function useListOcrFiles<TData = Awaited<ReturnType<typeof listOcrFiles>>, TError = ErrorType<unknown>>(
+ notebookId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listOcrFiles>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListOcrFilesQueryOptions(notebookId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateOcrFileUrl = (notebookId: string,) => {
+
+
+
+
+  return `/api/notebooks/${notebookId}/ocr-files`
+}
+
+/**
+ * @summary Persist an OCR upload record in a notebook
+ */
+export const createOcrFile = async (notebookId: string,
+    ocrFileInput: OcrFileInput, options?: Parameters<typeof customFetch>[1]): Promise<OcrFileRecord> => {
+
+  return customFetch<OcrFileRecord>(getCreateOcrFileUrl(notebookId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(ocrFileInput)
+  }
+);}
+
+
+
+
+
+export const getCreateOcrFileMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOcrFile>>, TError,{notebookId: string;data: BodyType<OcrFileInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createOcrFile>>, TError,{notebookId: string;data: BodyType<OcrFileInput>}, TContext> => {
+
+const mutationKey = ['createOcrFile'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOcrFile>>, {notebookId: string;data: BodyType<OcrFileInput>}> = (props) => {
+          const {notebookId,data} = props ?? {};
+
+          return  createOcrFile(notebookId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateOcrFileMutationResult = NonNullable<Awaited<ReturnType<typeof createOcrFile>>>
+    export type CreateOcrFileMutationBody = BodyType<OcrFileInput>
+    export type CreateOcrFileMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Persist an OCR upload record in a notebook
+ */
+export const useCreateOcrFile = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOcrFile>>, TError,{notebookId: string;data: BodyType<OcrFileInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createOcrFile>>,
+        TError,
+        {notebookId: string;data: BodyType<OcrFileInput>},
+        TContext
+      > => {
+      return useMutation(getCreateOcrFileMutationOptions(options));
+    }
+
+export const getDeleteOcrFileUrl = (ocrFileId: string,) => {
+
+
+
+
+  return `/api/ocr-files/${ocrFileId}`
+}
+
+/**
+ * @summary Delete a persisted OCR upload record
+ */
+export const deleteOcrFile = async (ocrFileId: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDeleteOcrFileUrl(ocrFileId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteOcrFileMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteOcrFile>>, TError,{ocrFileId: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteOcrFile>>, TError,{ocrFileId: string}, TContext> => {
+
+const mutationKey = ['deleteOcrFile'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteOcrFile>>, {ocrFileId: string}> = (props) => {
+          const {ocrFileId} = props ?? {};
+
+          return  deleteOcrFile(ocrFileId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteOcrFileMutationResult = NonNullable<Awaited<ReturnType<typeof deleteOcrFile>>>
+
+    export type DeleteOcrFileMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Delete a persisted OCR upload record
+ */
+export const useDeleteOcrFile = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteOcrFile>>, TError,{ocrFileId: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteOcrFile>>,
+        TError,
+        {ocrFileId: string},
+        TContext
+      > => {
+      return useMutation(getDeleteOcrFileMutationOptions(options));
     }
 

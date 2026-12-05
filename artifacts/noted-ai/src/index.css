@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=EB+Garamond:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @plugin "@tailwindcss/typography";
@@ -79,9 +78,9 @@
   --background: 42 35% 96%;
   --foreground: 28 25% 15%;
 
-  /* Subtle borders — aged paper texture */
-  --border: 38 20% 88%;
-  --input: 38 25% 85%;
+  /* Subtle borders & accessible input boundaries (>=3:1 WCAG 1.4.11) */
+  --border: 38 20% 78%;
+  --input: 35 20% 56%;
   --ring: 28 45% 45%;
 
   /* Cards — slightly elevated cream */
@@ -114,15 +113,18 @@
 
   /* Muted — soft beige */
   --muted: 38 20% 92%;
-  --muted-foreground: 28 15% 45%;
+  --muted-foreground: 28 20% 34%;
 
   /* Accent — terracotta highlight */
-  --accent: 18 55% 55%;
+  --accent: 18 58% 43%;
   --accent-foreground: 40 40% 98%;
 
   /* Destructive */
-  --destructive: 0 65% 48%;
+  --destructive: 0 68% 44%;
   --destructive-foreground: 40 40% 98%;
+
+  /* Semantic status */
+  --status-success: 152 55% 30%;
 
   /* Charts */
   --chart-1: 28 45% 38%;
@@ -131,9 +133,9 @@
   --chart-4: 200 30% 45%;
   --chart-5: 280 40% 50%;
 
-  --app-font-sans: 'Inter', system-ui, sans-serif;
-  --app-font-serif: 'EB Garamond', Georgia, serif;
-  --app-font-mono: 'SF Mono', 'Monaco', 'Inconsolata', monospace;
+  --app-font-sans: 'Inter', 'Inter Fallback', system-ui, sans-serif;
+  --app-font-serif: 'EB Garamond', 'EB Garamond Fallback', Georgia, serif;
+  --app-font-mono: 'IBM Plex Mono', 'SF Mono', 'Monaco', 'Consolas', monospace;
   --radius: 0.375rem;
   
   --shadow-2xs: 0px 1px 2px 0px rgba(0, 0, 0, 0.05);
@@ -175,9 +177,9 @@
   --background: 28 12% 8%;
   --foreground: 40 25% 92%;
 
-  /* Borders — subtle warmth */
-  --border: 28 8% 18%;
-  --input: 28 10% 22%;
+  /* Borders & accessible input boundaries (>=3:1 WCAG 1.4.11) */
+  --border: 28 10% 24%;
+  --input: 28 12% 38%;
   --ring: 28 45% 55%;
 
   /* Cards — slightly elevated */
@@ -201,7 +203,7 @@
   --popover-border: 28 8% 18%;
 
   /* Primary — warm burnt umber */
-  --primary: 28 45% 48%;
+  --primary: 28 52% 54%;
   --primary-foreground: 28 12% 8%;
 
   /* Secondary */
@@ -210,15 +212,34 @@
 
   /* Muted */
   --muted: 28 10% 16%;
-  --muted-foreground: 40 15% 60%;
+  --muted-foreground: 40 16% 68%;
 
   /* Accent — terracotta */
   --accent: 18 55% 58%;
   --accent-foreground: 28 12% 8%;
 
   /* Destructive */
-  --destructive: 0 60% 55%;
-  --destructive-foreground: 40 25% 92%;
+  --destructive: 0 72% 64%;
+  --destructive-foreground: 28 12% 8%;
+
+  /* Semantic status */
+  --status-success: 152 55% 60%;
+
+  /* Re-declare border tokens inside .dark so relative colors resolve against dark palette */
+  --sidebar-primary-border: hsl(var(--sidebar-primary));
+  --sidebar-primary-border: hsl(from hsl(var(--sidebar-primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+  --sidebar-accent-border: hsl(var(--sidebar-accent));
+  --sidebar-accent-border: hsl(from hsl(var(--sidebar-accent)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+  --primary-border: hsl(var(--primary));
+  --primary-border: hsl(from hsl(var(--primary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+  --secondary-border: hsl(var(--secondary));
+  --secondary-border: hsl(from hsl(var(--secondary)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+  --muted-border: hsl(var(--muted));
+  --muted-border: hsl(from hsl(var(--muted)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+  --accent-border: hsl(var(--accent));
+  --accent-border: hsl(from hsl(var(--accent)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+  --destructive-border: hsl(var(--destructive));
+  --destructive-border: hsl(from hsl(var(--destructive)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
 
   /* Charts */
   --chart-1: 28 45% 48%;
@@ -238,12 +259,73 @@
 }
 
 @layer base {
+  /* Metric-adjusted local fallbacks to minimize font-swap reflow */
+  @font-face {
+    font-family: 'EB Garamond Fallback';
+    src: local('Georgia');
+    size-adjust: 92%;
+    ascent-override: 102%;
+    descent-override: 28%;
+    line-gap-override: 0%;
+  }
+
+  @font-face {
+    font-family: 'Inter Fallback';
+    src: local('Segoe UI'), local('Arial'), local('Helvetica Neue');
+    size-adjust: 107%;
+    ascent-override: 90%;
+    descent-override: 22%;
+    line-gap-override: 0%;
+  }
+
   * {
     @apply border-border;
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--border)) transparent;
   }
 
   body {
     @apply font-sans antialiased bg-background text-foreground;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    caret-color: hsl(var(--primary));
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: hsl(var(--border));
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: hsl(var(--input));
+  }
+
+  /* Light-on-dark optical compensation */
+  .dark body {
+    letter-spacing: 0.008em;
+  }
+
+  h1, h2, h3, h4 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background-color: hsl(var(--primary) / 0.18);
+    color: hsl(var(--foreground));
   }
 }
 
@@ -252,9 +334,11 @@
     @apply hidden;
   }
 
-  [contenteditable][data-placeholder]:empty::before {
+  .ProseMirror p.is-editor-empty:first-child::before {
     content: attr(data-placeholder);
     color: hsl(var(--muted-foreground));
+    float: left;
+    height: 0;
     pointer-events: none;
   }
 
@@ -296,7 +380,7 @@
     position: absolute;
     inset: 0px;
     border-radius: inherit;
-    z-index: 999;
+    z-index: 1;
   }
 
   .hover-elevate:hover:not(.no-default-hover-elevate)::after,
@@ -312,26 +396,89 @@
   .border.hover-elevate:not(.no-hover-interaction-elevate)::after,
   .border.active-elevate:not(.no-active-interaction-elevate)::after,
   .border.hover-elevate-2:not(.no-hover-interaction-elevate)::after,
-  .border.active-elevate-2:not(.no-active-interaction-elevate)::after,
-  .border.hover-elevate:not(.no-hover-interaction-elevate)::after {
+  .border.active-elevate-2:not(.no-active-interaction-elevate)::after {
     inset: -1px;
   }
 
-  /* Custom TipTap editor styles */
+  /* Custom TipTap editor styles (inherits font-family from wrapper preference) */
   .ProseMirror {
-    @apply outline-none min-h-[400px] font-serif text-lg leading-relaxed;
+    @apply outline-none min-h-[420px] max-w-[68ch] text-[1rem] leading-[1.65];
+    --tw-prose-body: hsl(var(--foreground));
+    --tw-prose-headings: hsl(var(--foreground));
+    --tw-prose-lead: hsl(var(--muted-foreground));
+    --tw-prose-links: hsl(var(--primary));
+    --tw-prose-bold: hsl(var(--foreground));
+    --tw-prose-counters: hsl(var(--muted-foreground));
+    --tw-prose-bullets: hsl(var(--muted-foreground));
+    --tw-prose-hr: hsl(var(--border));
+    --tw-prose-quotes: hsl(var(--foreground));
+    --tw-prose-quote-borders: hsl(var(--primary));
+    --tw-prose-code: hsl(var(--foreground));
+    --tw-prose-pre-code: hsl(var(--foreground));
+    --tw-prose-pre-bg: hsl(var(--muted));
+    --tw-prose-invert-body: hsl(var(--foreground));
+    --tw-prose-invert-headings: hsl(var(--foreground));
+    --tw-prose-invert-lead: hsl(var(--muted-foreground));
+    --tw-prose-invert-links: hsl(var(--primary));
+    --tw-prose-invert-bold: hsl(var(--foreground));
+    --tw-prose-invert-counters: hsl(var(--muted-foreground));
+    --tw-prose-invert-bullets: hsl(var(--muted-foreground));
+    --tw-prose-invert-hr: hsl(var(--border));
+    --tw-prose-invert-quotes: hsl(var(--foreground));
+    --tw-prose-invert-quote-borders: hsl(var(--primary));
+    --tw-prose-invert-code: hsl(var(--foreground));
+    --tw-prose-invert-pre-code: hsl(var(--foreground));
+    --tw-prose-invert-pre-bg: hsl(var(--muted));
+  }
+
+  /* Optical size compensation for EB Garamond's smaller Renaissance x-height */
+  .font-serif .ProseMirror {
+    @apply text-[1.1875rem] leading-[1.65];
+  }
+
+  .dark .ProseMirror {
+    letter-spacing: 0.012em;
+    line-height: 1.7;
   }
 
   .ProseMirror p {
     @apply mb-4;
+    text-wrap: pretty;
   }
 
   .ProseMirror h1 {
-    @apply text-3xl font-semibold mb-4 mt-6;
+    @apply text-[1.625rem] sm:text-[1.875rem] font-semibold leading-[1.2] tracking-tight mb-3 mt-7 first:mt-0;
+    text-wrap: balance;
   }
 
   .ProseMirror h2 {
-    @apply text-2xl font-semibold mb-3 mt-5;
+    @apply text-[1.375rem] sm:text-[1.5rem] font-semibold leading-[1.25] tracking-tight mb-2.5 mt-6 first:mt-0;
+    text-wrap: balance;
+  }
+
+  .ProseMirror h3 {
+    @apply text-[1.125rem] sm:text-[1.25rem] font-semibold leading-[1.3] mb-2 mt-5 first:mt-0;
+    text-wrap: balance;
+  }
+
+  .ProseMirror ul {
+    @apply list-disc pl-6 mb-4 space-y-1;
+  }
+
+  .ProseMirror ol {
+    @apply list-decimal pl-6 mb-4 space-y-1;
+  }
+
+  .ProseMirror blockquote {
+    @apply border-l-2 border-primary/50 pl-4 italic text-muted-foreground my-4;
+  }
+
+  .ProseMirror hr {
+    @apply border-border my-6;
+  }
+
+  .ProseMirror a {
+    @apply text-primary underline underline-offset-2 cursor-pointer hover:opacity-80;
   }
 
   .ProseMirror code {
@@ -354,21 +501,88 @@
     @apply italic;
   }
 
-  /* Save indicator animation */
+  .ProseMirror mark {
+    border-radius: 0.25rem;
+    padding: 0.06em 0.2em;
+    color: inherit;
+    background-color: rgba(253, 224, 71, 0.52);
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+
+  .ProseMirror mark[data-highlight-color='yellow'] {
+    background-color: rgba(253, 224, 71, 0.52);
+  }
+
+  .ProseMirror mark[data-highlight-color='mint'] {
+    background-color: rgba(134, 239, 172, 0.48);
+  }
+
+  .ProseMirror mark[data-highlight-color='sky'] {
+    background-color: rgba(125, 211, 252, 0.48);
+  }
+
+  .ProseMirror mark[data-highlight-color='lavender'] {
+    background-color: rgba(216, 180, 254, 0.48);
+  }
+
+  .ProseMirror mark[data-highlight-color='rose'] {
+    background-color: rgba(253, 164, 175, 0.48);
+  }
+
+  .dark .ProseMirror mark,
+  .dark .ProseMirror mark[data-highlight-color='yellow'] {
+    background-color: rgba(234, 179, 8, 0.34);
+  }
+
+  .dark .ProseMirror mark[data-highlight-color='mint'] {
+    background-color: rgba(34, 197, 94, 0.28);
+  }
+
+  .dark .ProseMirror mark[data-highlight-color='sky'] {
+    background-color: rgba(14, 165, 233, 0.3);
+  }
+
+  .dark .ProseMirror mark[data-highlight-color='lavender'] {
+    background-color: rgba(168, 85, 247, 0.3);
+  }
+
+  .dark .ProseMirror mark[data-highlight-color='rose'] {
+    background-color: rgba(244, 63, 94, 0.3);
+  }
+
+  /* Save indicator & editorial status motion */
   @keyframes pulse-fade {
     0%, 100% { opacity: 1; }
-    50% { opacity: 0.5; }
+    50% { opacity: 0.45; }
   }
 
   .saving-indicator {
-    animation: pulse-fade 1.5s ease-in-out infinite;
+    animation: pulse-fade 1.6s ease-in-out infinite;
   }
 
-  /* Staggered entrance for cards */
+  @keyframes thinking-dot {
+    0%, 80%, 100% { opacity: 0.25; }
+    40% { opacity: 1; }
+  }
+
+  .thinking-dot {
+    animation: thinking-dot 1.2s ease-in-out infinite;
+  }
+
+  .thinking-dot:nth-child(2) {
+    animation-delay: 0.16s;
+  }
+
+  .thinking-dot:nth-child(3) {
+    animation-delay: 0.32s;
+  }
+
+  /* Quiet card stagger entrance (delays controlled inline, capped low) */
   @keyframes slide-up-fade {
     from {
       opacity: 0;
-      transform: translateY(12px);
+      transform: translateY(6px);
     }
     to {
       opacity: 1;
@@ -377,15 +591,120 @@
   }
 
   .stagger-item {
-    animation: slide-up-fade 0.4s ease-out backwards;
+    animation: slide-up-fade 240ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   }
 
-  .stagger-item:nth-child(1) { animation-delay: 0.05s; }
-  .stagger-item:nth-child(2) { animation-delay: 0.1s; }
-  .stagger-item:nth-child(3) { animation-delay: 0.15s; }
-  .stagger-item:nth-child(4) { animation-delay: 0.2s; }
-  .stagger-item:nth-child(5) { animation-delay: 0.25s; }
-  .stagger-item:nth-child(6) { animation-delay: 0.3s; }
-  .stagger-item:nth-child(7) { animation-delay: 0.35s; }
-  .stagger-item:nth-child(8) { animation-delay: 0.4s; }
+  /* Child-only hover surface lift so parent pointer hit target stays stable */
+  .card-hover-lift .card-surface {
+    transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  @media (hover: hover) {
+    .card-hover-lift:hover .card-surface {
+      transform: translateY(-2px);
+    }
+  }
+
+  /* Tactile paper settle when switching active notes or jumping from citations */
+  @keyframes sheet-settle {
+    from {
+      opacity: 0.72;
+      transform: translateY(3px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .sheet-settle {
+    animation: sheet-settle 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  /* Subtle reveal for AI preview slips, citation pills, and new Copilot turns */
+  @keyframes preview-enter {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .preview-enter {
+    animation: preview-enter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  @keyframes message-enter {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .message-enter {
+    animation: message-enter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  @keyframes popup-enter-bottom {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .popup-enter-bottom {
+    animation: popup-enter-bottom 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  @keyframes status-confirm {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  .status-confirm {
+    animation: status-confirm 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .stagger-item,
+    .sheet-settle,
+    .preview-enter,
+    .message-enter,
+    .popup-enter-bottom {
+      animation: status-confirm 140ms ease both !important;
+      transform: none !important;
+    }
+
+    .card-hover-lift:hover .card-surface {
+      transform: none !important;
+    }
+
+    .animate-spin {
+      animation: pulse-fade 1.8s ease-in-out infinite !important;
+    }
+
+    .animate-in,
+    .animate-out {
+      animation-duration: 120ms !important;
+      --tw-enter-translate-x: 0 !important;
+      --tw-enter-translate-y: 0 !important;
+      --tw-exit-translate-x: 0 !important;
+      --tw-exit-translate-y: 0 !important;
+    }
+  }
 }
