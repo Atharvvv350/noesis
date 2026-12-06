@@ -1268,16 +1268,23 @@ async function buildNotebookChatContext(params: {
   return { systemPrompt, recentHistory, citations, latestUpdatedAt };
 }
 
-/** POST /api/chat/context — retrieve grounded notebook context & citations for browser-local inference (WebLLM) */
+/** POST /api/chat/context — retrieve grounded notebook context & citations for browser-local inference (WebLLM or browser-direct Ollama) */
 router.post("/chat/context", requireAuth, aiRateLimit, async (req, res) => {
   const authReq = req as AuthenticatedRequest;
   const { userId } = authReq;
   const db = getDb(authReq);
-  const { notebook_id, message, mode = "notebook", history = [] } = req.body as {
+  const {
+    notebook_id,
+    message,
+    mode = "notebook",
+    history = [],
+    target = "webllm",
+  } = req.body as {
     notebook_id?: string;
     message?: string;
     mode?: "notebook" | "web";
     history?: { role: "user" | "assistant"; content: string }[];
+    target?: "webllm" | "ollama";
   };
 
   if (!notebook_id || !message?.trim()) {
@@ -1286,12 +1293,14 @@ router.post("/chat/context", requireAuth, aiRateLimit, async (req, res) => {
   }
 
   if (mode === "web") {
+    const engineName = target === "ollama" ? "Ollama" : "WebLLM";
     res.status(400).json({
-      error:
-        "Internet chat (Web & General) is disabled for local WebLLM models because they do not support internet browsing. Switch to Notebook mode or a cloud engine.",
+      error: `Internet chat (Web & General) is disabled for local ${engineName} models because they do not support internet browsing. Switch to Notebook mode or a cloud engine.`,
     });
     return;
   }
+
+  const isOllamaTarget = target === "ollama";
 
   try {
     const keys = await resolveUserAiKeys(db, userId);
@@ -1304,10 +1313,10 @@ router.post("/chat/context", requireAuth, aiRateLimit, async (req, res) => {
       history,
       keys,
       log: req.log,
-      maxContextChars: 3_600,
-      maxHistoryTurns: 2,
-      maxHistoryChars: 600,
-      allowCloudEmbeddings: false,
+      maxContextChars: isOllamaTarget ? MAX_CONTEXT_CHARS : 3_600,
+      maxHistoryTurns: isOllamaTarget ? 4 : 2,
+      maxHistoryChars: isOllamaTarget ? 700 : 600,
+      allowCloudEmbeddings: isOllamaTarget,
     });
     res.json({ systemPrompt, recentHistory, citations });
   } catch (err: unknown) {

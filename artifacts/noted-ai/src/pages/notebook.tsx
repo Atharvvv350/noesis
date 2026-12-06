@@ -51,8 +51,21 @@ import {
 } from '@/lib/webllm';
 import { WebLlmDownloadDialog } from '@/components/webllm-download-dialog';
 import { resolveWebChatCapability } from '@/lib/ai-capabilities';
+import { apiUrl } from '@/lib/api-url';
 import { escapeHtml, markdownToHtml } from '@/lib/markdown';
-import { resolveOcrCapability, type OllamaProbeSummary } from '@/lib/ocr-capability';
+import {
+  isVisionCapableOllamaModel,
+  resolveActiveOllamaModel,
+  resolveOcrCapability,
+  type OllamaProbeSummary,
+} from '@/lib/ocr-capability';
+import {
+  callOllamaChatBrowser,
+  probeOllamaBrowser,
+  probeOllamaHybrid,
+  shouldUseBrowserDirectOllama,
+  streamOllamaChatBrowser,
+} from '@/lib/ollama-client';
 import { formatCount, getErrorMessage } from '@/lib/resilience';
 import { FontFamilyMark } from '@/components/notebook/font-family-mark';
 import { HighlightMark } from '@/components/notebook/highlight-mark';
@@ -108,6 +121,20 @@ const ALLOWED_OCR_MIME_TYPES = new Set([
   'image/webp',
   'application/pdf',
 ]);
+
+const OCR_PROMPT =
+  'Transcribe ALL text visible in this image or document verbatim from start to finish. ' +
+  'Do not summarize, skip lines, or truncate. Preserve logical paragraphs separated by blank lines. ' +
+  'Return only the extracted text without extra commentary.';
+
+async function sha256Text(value: string): Promise<string | null> {
+  if (typeof crypto === 'undefined' || !crypto.subtle) return null;
+  const encoded = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest('SHA-256', encoded);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
 
 const DEFAULT_COPILOT_GREETING: ChatMessage = {
   id: 'greeting-0',
@@ -411,22 +438,14 @@ export default function NotebookWorkspace() {
       const {
         data: { session },
       } = await supabase.auth.getSession();
-      const resp = await fetch(
-        `/api/me/ollama/status?baseUrl=${encodeURIComponent(ollamaBaseUrl)}`,
-        {
-          headers: session?.access_token
-            ? { Authorization: `Bearer ${session.access_token}` }
-            : {},
-        },
-      );
-      if (!resp.ok) {
-        return { available: false, models: [], visionModels: [] };
-      }
-      const data = (await resp.json().catch(() => null)) as OllamaProbeSummary | null;
+      const result = await probeOllamaHybrid({
+        baseUrl: ollamaBaseUrl,
+        accessToken: session?.access_token,
+      });
       return {
-        available: !!data?.available,
-        models: Array.isArray(data?.models) ? data.models : [],
-        visionModels: Array.isArray(data?.visionModels) ? data.visionModels : [],
+        available: result.available,
+        models: result.models,
+        visionModels: result.visionModels ?? [],
       };
     },
   });
@@ -1132,16 +1151,80 @@ export default function NotebookWorkspace() {
     try {
       const prepared = await prepareOcrUploadPayload(file, resolvedMime);
 
+      const activeOllamaBaseUrl = getOllamaBaseUrl();
       const activeOllamaModel = getOllamaModel();
-      const result = await ocrImage.mutateAsync({
-        data: {
-          image_base64: prepared.base64,
-          mime_type: prepared.mimeType,
-          ...(aiEngine !== 'auto' ? { provider: aiEngine } : {}),
-          ollama_base_url: getOllamaBaseUrl(),
-          ...(activeOllamaModel ? { ollama_model: activeOllamaModel } : {}),
-        } as Parameters<typeof ocrImage.mutateAsync>[0]['data'],
-      });
+
+      const runBrowserOllamaOcr = async () => {
+        if (prepared.mimeType === 'application/pdf') {
+          throw new Error(
+            'Local Ollama does not support PDF OCR. Upload an image (PNG, JPG, WebP) with a vision model, or switch to Gemini or Claude.',
+          );
+        }
+        const probe = ollamaStatusQuery.data?.available
+          ? ollamaStatusQuery.data
+          : await probeOllamaBrowser(activeOllamaBaseUrl);
+        if (!probe.available) {
+          throw new Error(
+            ('error' in probe && typeof probe.error === 'string' && probe.error) ||
+              'Cannot reach local Ollama. Start Ollama with a vision model or switch AI engines in Settings.',
+          );
+        }
+        const resolvedModel =
+          resolveActiveOllamaModel(activeOllamaModel, probe) || probe.models[0] || '';
+        const hasVision =
+          (probe.visionModels ?? []).includes(resolvedModel) ||
+          isVisionCapableOllamaModel(resolvedModel);
+        if (!hasVision) {
+          throw new Error(
+            `Ollama model "${resolvedModel || 'default'}" does not support image parsing. Pull a vision model (such as llama3.2-vision, llava, or qwen2.5vl) or switch AI engine in Settings.`,
+          );
+        }
+        const [ocrReply, fileHash] = await Promise.all([
+          callOllamaChatBrowser({
+            baseUrl: activeOllamaBaseUrl,
+            model: resolvedModel,
+            messages: [
+              {
+                role: 'user',
+                content: OCR_PROMPT,
+                images: [prepared.base64],
+              },
+            ],
+          }),
+          sha256Text(prepared.base64),
+        ]);
+        return { text: ocrReply.text, file_hash: fileHash, cached: false };
+      };
+
+      const useBrowserDirectOcr =
+        shouldUseBrowserDirectOllama(activeOllamaBaseUrl) && aiEngine === 'ollama';
+
+      let result: { text: string; file_hash?: string | null; cached?: boolean };
+      if (useBrowserDirectOcr) {
+        result = await runBrowserOllamaOcr();
+      } else {
+        try {
+          result = await ocrImage.mutateAsync({
+            data: {
+              image_base64: prepared.base64,
+              mime_type: prepared.mimeType,
+              ...(aiEngine !== 'auto' ? { provider: aiEngine } : {}),
+              ollama_base_url: activeOllamaBaseUrl,
+              ...(activeOllamaModel ? { ollama_model: activeOllamaModel } : {}),
+            } as Parameters<typeof ocrImage.mutateAsync>[0]['data'],
+          });
+        } catch (serverOcrErr) {
+          const canFallbackToBrowserOllama =
+            aiEngine === 'auto' &&
+            prepared.mimeType !== 'application/pdf' &&
+            shouldUseBrowserDirectOllama(activeOllamaBaseUrl) &&
+            (ollamaStatusQuery.data?.visionModels?.length ?? 0) > 0;
+          if (!canFallbackToBrowserOllama) {
+            throw serverOcrErr;
+          }
+          result = await runBrowserOllamaOcr();
+        }
+      }
 
       if (activeNotebookIdRef.current !== targetNotebookId) return;
 
@@ -1469,59 +1552,84 @@ export default function NotebookWorkspace() {
         webLlmModelId: getWebLlmModel(),
       });
 
+      const fetchGroundedContext = async (target: 'webllm' | 'ollama') => {
+        armResponseTimer(CHAT_THINKING_TIMEOUT_MS);
+        const ctxResponse = await fetch(apiUrl('/api/chat/context'), {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+          },
+          body: JSON.stringify({
+            notebook_id: notebookId,
+            message: userMessage,
+            mode: activeMode,
+            history: historySnapshot,
+            target,
+          }),
+        });
+
+        httpStatus = ctxResponse.status;
+        if (!ctxResponse.ok) {
+          const rawText = await ctxResponse.text();
+          let parsedMessage = rawText;
+          try {
+            const parsed = JSON.parse(rawText) as { error?: string };
+            if (parsed?.error) parsedMessage = parsed.error;
+          } catch {
+            // Keep raw text
+          }
+          throw new Error(parsedMessage || `Failed to load notebook context for ${target}`);
+        }
+
+        const ctx = (await ctxResponse.json()) as {
+          systemPrompt: string;
+          recentHistory: Array<{ role: 'user' | 'assistant'; content: string }>;
+          citations: NonNullable<ChatMessage['citations']>;
+        };
+        clearResponseTimer();
+        return ctx;
+      };
+
+      const appendAssistantToken = (token: string) => {
+        setMessages((current) => {
+          const lastIdx = current.length - 1;
+          const last = current[lastIdx];
+          if (!last || last.role !== 'assistant') return current;
+          return [
+            ...current.slice(0, lastIdx),
+            { ...last, content: last.content + token },
+          ];
+        });
+      };
+
+      const setAssistantMeta = (
+        provider: string,
+        model: string | undefined,
+        citations: NonNullable<ChatMessage['citations']>,
+      ) => {
+        setMessages((current) => {
+          const lastIdx = current.length - 1;
+          const last = current[lastIdx];
+          if (!last || last.role !== 'assistant') return current;
+          return [
+            ...current.slice(0, lastIdx),
+            {
+              ...last,
+              provider,
+              ...(model ? { model } : {}),
+              ...(citations.length ? { citations } : {}),
+            },
+          ];
+        });
+      };
+
       if (targetEngine === 'webllm' || useCachedWebLlm) {
         let webLlmEmittedToken = false;
         try {
-          armResponseTimer(CHAT_THINKING_TIMEOUT_MS);
-          const ctxResponse = await fetch('/api/chat/context', {
-            method: 'POST',
-            signal: controller.signal,
-            headers: {
-              'Content-Type': 'application/json',
-              ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
-            },
-            body: JSON.stringify({
-              notebook_id: notebookId,
-              message: userMessage,
-              mode: activeMode,
-              history: historySnapshot,
-            }),
-          });
-
-          httpStatus = ctxResponse.status;
-          if (!ctxResponse.ok) {
-            const rawText = await ctxResponse.text();
-            let parsedMessage = rawText;
-            try {
-              const parsed = JSON.parse(rawText) as { error?: string };
-              if (parsed?.error) parsedMessage = parsed.error;
-            } catch {
-              // Keep raw text
-            }
-            throw new Error(parsedMessage || 'Failed to load notebook context for WebLLM');
-          }
-
-          const ctx = (await ctxResponse.json()) as {
-            systemPrompt: string;
-            recentHistory: Array<{ role: 'user' | 'assistant'; content: string }>;
-            citations: NonNullable<ChatMessage['citations']>;
-          };
-          clearResponseTimer();
-
-          setMessages((current) => {
-            const lastIdx = current.length - 1;
-            const last = current[lastIdx];
-            if (!last || last.role !== 'assistant') return current;
-            return [
-              ...current.slice(0, lastIdx),
-              {
-                ...last,
-                provider: 'webllm',
-                model: getWebLlmModel(),
-                ...(ctx.citations?.length ? { citations: ctx.citations } : {}),
-              },
-            ];
-          });
+          const ctx = await fetchGroundedContext('webllm');
+          setAssistantMeta('webllm', getWebLlmModel(), ctx.citations ?? []);
 
           await streamWebLlmChat({
             modelId: getWebLlmModel(),
@@ -1533,15 +1641,7 @@ export default function NotebookWorkspace() {
             signal: controller.signal,
             onToken: (token) => {
               if (token) webLlmEmittedToken = true;
-              setMessages((current) => {
-                const lastIdx = current.length - 1;
-                const last = current[lastIdx];
-                if (!last || last.role !== 'assistant') return current;
-                return [
-                  ...current.slice(0, lastIdx),
-                  { ...last, content: last.content + token },
-                ];
-              });
+              appendAssistantToken(token);
             },
           });
           return;
@@ -1558,9 +1658,62 @@ export default function NotebookWorkspace() {
         }
       }
 
+      const activeOllamaBaseUrl = getOllamaBaseUrl();
       const ollamaModel = getOllamaModel();
+      const useBrowserOllama =
+        shouldUseBrowserDirectOllama(activeOllamaBaseUrl) &&
+        (targetEngine === 'ollama' ||
+          (targetEngine === 'auto' &&
+            routingMode === 'smart_hybrid' &&
+            chatIntensity === 'low' &&
+            ollamaStatusQuery.data?.available === true));
+
+      if (useBrowserOllama) {
+        let ollamaEmittedToken = false;
+        const isExplicitOllama = targetEngine === 'ollama';
+        try {
+          const ctx = await fetchGroundedContext('ollama');
+          setAssistantMeta('ollama', ollamaModel || undefined, ctx.citations ?? []);
+          armResponseTimer(CHAT_THINKING_TIMEOUT_MS);
+
+          await streamOllamaChatBrowser({
+            baseUrl: activeOllamaBaseUrl,
+            model: ollamaModel,
+            messages: [
+              { role: 'system', content: ctx.systemPrompt },
+              ...ctx.recentHistory,
+              { role: 'user', content: userMessage },
+            ],
+            signal: controller.signal,
+            onModelResolved: (resolvedModel) => {
+              setAssistantMeta('ollama', resolvedModel, ctx.citations ?? []);
+            },
+            onToken: (token) => {
+              if (token) {
+                ollamaEmittedToken = true;
+                receivedToken = true;
+                armResponseTimer(CHAT_STREAM_IDLE_TIMEOUT_MS);
+              }
+              appendAssistantToken(token);
+            },
+          });
+          clearResponseTimer();
+          return;
+        } catch (ollamaErr) {
+          if (
+            isExplicitOllama ||
+            ollamaEmittedToken ||
+            timeoutTriggered ||
+            controller.signal.aborted
+          ) {
+            throw ollamaErr;
+          }
+          clearResponseTimer();
+        }
+      }
+
       armResponseTimer(CHAT_THINKING_TIMEOUT_MS);
-      const response = await fetch('/api/chat', {
+      const response = await fetch(apiUrl('/api/chat'), {
         method: 'POST',
         signal: controller.signal,
         headers: {
@@ -1575,7 +1728,7 @@ export default function NotebookWorkspace() {
           ...(targetEngine !== 'auto'
             ? { provider: targetEngine }
             : { routing_mode: routingMode }),
-          ollama_base_url: getOllamaBaseUrl(),
+          ollama_base_url: activeOllamaBaseUrl,
           ...(ollamaModel ? { ollama_model: ollamaModel } : {}),
         }),
       });

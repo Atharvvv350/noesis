@@ -11,6 +11,11 @@ import {
 import { supabase } from '@/lib/supabase';
 import { isVisionCapableOllamaModel } from '@/lib/ocr-capability';
 import {
+  isLoopbackOllamaUrl,
+  isRemoteWebsiteOrigin,
+  probeOllamaHybrid,
+} from '@/lib/ollama-client';
+import {
   applyThemePreference,
   DEFAULT_OLLAMA_BASE_URL,
   getAutoRoutingMode,
@@ -140,6 +145,7 @@ export default function SettingsPage() {
     available: boolean;
     models: string[];
     visionModels: string[];
+    corsBlocked?: boolean;
     error?: string;
   }>({ checking: false, checked: false, available: false, models: [], visionModels: [] });
   const [webLlmModelInput, setWebLlmModelInput] = useState(() => getWebLlmModel());
@@ -207,27 +213,18 @@ export default function SettingsPage() {
       const {
         data: { session },
       } = await supabase.auth.getSession();
-      const resp = await fetch(
-        `/api/me/ollama/status?baseUrl=${encodeURIComponent(targetUrl)}`,
-        {
-          headers: session?.access_token
-            ? { Authorization: `Bearer ${session.access_token}` }
-            : {},
-        },
-      );
-      const data = (await resp.json().catch(() => null)) as {
-        available?: boolean;
-        models?: string[];
-        visionModels?: string[];
-        error?: string;
-      } | null;
+      const result = await probeOllamaHybrid({
+        baseUrl: targetUrl,
+        accessToken: session?.access_token,
+      });
       setOllamaProbe({
         checking: false,
         checked: true,
-        available: !!data?.available,
-        models: Array.isArray(data?.models) ? data.models : [],
-        visionModels: Array.isArray(data?.visionModels) ? data.visionModels : [],
-        error: data?.error,
+        available: result.available,
+        models: result.models,
+        visionModels: result.visionModels ?? [],
+        corsBlocked: result.corsBlocked,
+        error: result.error,
       });
     } catch (err) {
       setOllamaProbe({
@@ -880,20 +877,46 @@ export default function SettingsPage() {
                     </div>
 
                     {ollamaProbe.checked && (
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <Badge variant={ollamaProbe.available ? 'outline' : 'secondary'} className="gap-1">
-                          {ollamaProbe.available ? (
-                            <>
-                              <Check className="h-3 w-3 text-primary" aria-hidden="true" />
-                              Connected ({ollamaProbe.models.length} model{ollamaProbe.models.length === 1 ? '' : 's'} installed)
-                            </>
-                          ) : (
-                            <>
-                              <AlertCircle className="h-3 w-3" aria-hidden="true" />
-                              Not detected — run <code className="font-mono">ollama serve</code>
-                            </>
+                      <div className="space-y-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant={ollamaProbe.available ? 'outline' : 'secondary'} className="gap-1">
+                            {ollamaProbe.available ? (
+                              <>
+                                <Check className="h-3 w-3 text-primary" aria-hidden="true" />
+                                Connected ({ollamaProbe.models.length} model{ollamaProbe.models.length === 1 ? '' : 's'} installed)
+                              </>
+                            ) : (
+                              <>
+                                <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                                Not detected — run <code className="font-mono">ollama serve</code>
+                              </>
+                            )}
+                          </Badge>
+                        </div>
+
+                        {!ollamaProbe.available &&
+                          isRemoteWebsiteOrigin() &&
+                          isLoopbackOllamaUrl(ollamaUrlInput) && (
+                            <div className="rounded-lg border border-border/80 bg-background/80 p-2.5 text-[11px] leading-relaxed text-muted-foreground space-y-1">
+                              <p className="font-medium text-foreground">
+                                Connecting local Ollama to a hosted website
+                              </p>
+                              <p>
+                                Start Ollama with CORS enabled for this site so your browser can reach{' '}
+                                <code className="font-mono">{ollamaUrlInput.trim() || DEFAULT_OLLAMA_BASE_URL}</code>{' '}
+                                directly:
+                              </p>
+                              <p className="font-mono text-foreground break-all">
+                                OLLAMA_ORIGINS=&quot;*&quot; ollama serve
+                              </p>
+                              <p>
+                                Windows PowerShell:{' '}
+                                <code className="font-mono text-foreground">
+                                  $env:OLLAMA_ORIGINS=&quot;*&quot;; ollama serve
+                                </code>
+                              </p>
+                            </div>
                           )}
-                        </Badge>
                       </div>
                     )}
 

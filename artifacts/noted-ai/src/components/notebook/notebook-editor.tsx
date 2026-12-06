@@ -25,6 +25,11 @@ import {
   subscribeWebLlmState,
   type WebLlmState,
 } from '@/lib/webllm';
+import {
+  callOllamaChatBrowser,
+  probeOllamaBrowser,
+  shouldUseBrowserDirectOllama,
+} from '@/lib/ollama-client';
 import { WebLlmDownloadDialog } from '@/components/webllm-download-dialog';
 import { formatCount, formatRelativeTimeSafe } from '@/lib/resilience';
 import { EmptyState } from '@/components/empty-state';
@@ -519,28 +524,30 @@ export const NotebookEditor = memo(function NotebookEditor({
       let usedProvider: string | undefined;
       let usedModel: string | undefined;
 
+      const ACTION_INSTRUCTIONS: Record<AiActionType, string> = {
+        summarize:
+          'Summarize the following note text concisely with clear key takeaways and bullet points.',
+        improve:
+          'Rewrite and polish the following text for clarity, flow, and precision while preserving the original meaning.',
+        fix_grammar:
+          'Fix grammar, spelling, and punctuation in the following text without changing its tone or structure.',
+        extract_tasks:
+          'Extract all concrete action items, follow-ups, and open questions from the following text as a clean checklist.',
+        expand:
+          'Expand on the key ideas in the following text with helpful structure, examples, and supporting detail.',
+        custom: actionLabel,
+      };
+      const inlineSystemPrompt =
+        'You are an intelligent writing assistant inside a notebook editor. Return clean, directly usable text without conversational filler.';
+
       if (activeEngine === 'webllm' || useCachedWebLlm) {
-        const ACTION_INSTRUCTIONS: Record<AiActionType, string> = {
-          summarize:
-            'Summarize the following note text concisely with clear key takeaways and bullet points.',
-          improve:
-            'Rewrite and polish the following text for clarity, flow, and precision while preserving the original meaning.',
-          fix_grammar:
-            'Fix grammar, spelling, and punctuation in the following text without changing its tone or structure.',
-          extract_tasks:
-            'Extract all concrete action items, follow-ups, and open questions from the following text as a clean checklist.',
-          expand:
-            'Expand on the key ideas in the following text with helpful structure, examples, and supporting detail.',
-          custom: actionLabel,
-        };
         const controller = new AbortController();
         localAiAbortRef.current = controller;
         setIsLocalAiActionPending(true);
         try {
           resultText = await runWebLlmAiAction({
             modelId: getWebLlmModel(),
-            systemPrompt:
-              'You are an intelligent writing assistant inside a notebook editor. Return clean, directly usable text without conversational filler.',
+            systemPrompt: inlineSystemPrompt,
             userPrompt: `${ACTION_INSTRUCTIONS[action]}\n\n---\n\n${sourceText.slice(0, 4_500)}`,
             signal: controller.signal,
           });
@@ -551,6 +558,58 @@ export const NotebookEditor = memo(function NotebookEditor({
             throw webLlmErr;
           }
           // Fall back to backend Cloud/Ollama if cached WebLLM fails during Auto Smart Hybrid
+          resultText = '';
+        } finally {
+          localAiAbortRef.current = null;
+          setIsLocalAiActionPending(false);
+        }
+      }
+
+      const ollamaBaseUrl = getOllamaBaseUrl();
+      const canTryBrowserOllama =
+        !resultText &&
+        shouldUseBrowserDirectOllama(ollamaBaseUrl) &&
+        (activeEngine === 'ollama' ||
+          (activeEngine === 'auto' &&
+            routingMode === 'smart_hybrid' &&
+            intensity === 'low' &&
+            ollamaAvailable !== false));
+
+      if (canTryBrowserOllama) {
+        const isExplicitOllama = activeEngine === 'ollama';
+        const controller = new AbortController();
+        localAiAbortRef.current = controller;
+        setIsLocalAiActionPending(true);
+        try {
+          const browserReady = isExplicitOllama
+            ? true
+            : ollamaAvailable === true || (await probeOllamaBrowser(ollamaBaseUrl)).available;
+
+          if (browserReady) {
+            const ollamaReply = await callOllamaChatBrowser({
+              baseUrl: ollamaBaseUrl,
+              model: getOllamaModel(),
+              messages: [
+                { role: 'system', content: inlineSystemPrompt },
+                {
+                  role: 'user',
+                  content: `${ACTION_INSTRUCTIONS[action]}\n\n---\n\n${sourceText.slice(0, 16_000)}`,
+                },
+              ],
+              signal: controller.signal,
+            });
+            resultText = ollamaReply.text;
+            usedProvider = 'ollama';
+            usedModel = ollamaReply.model;
+          }
+        } catch (ollamaErr) {
+          if (
+            isExplicitOllama ||
+            (ollamaErr instanceof DOMException && ollamaErr.name === 'AbortError')
+          ) {
+            throw ollamaErr;
+          }
+          // In Auto Smart Hybrid mode, fall back cleanly to cloud AI if browser-direct Ollama fails
           resultText = '';
         } finally {
           localAiAbortRef.current = null;
@@ -572,7 +631,7 @@ export const NotebookEditor = memo(function NotebookEditor({
           ...(activeEngine !== 'auto'
             ? { provider: activeEngine }
             : { routing_mode: routingMode }),
-          ollama_base_url: getOllamaBaseUrl(),
+          ollama_base_url: ollamaBaseUrl,
           ...(ollamaModel ? { ollama_model: ollamaModel } : {}),
         };
         const response = await runAiAction.mutateAsync({

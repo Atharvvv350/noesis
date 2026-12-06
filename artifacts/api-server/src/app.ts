@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
@@ -5,6 +7,23 @@ import router from "./routes";
 import { logger } from "./lib/logger";
 
 const app: Express = express();
+
+function resolveFrontendDistDir(): string | null {
+  const candidates = [
+    process.env.STATIC_DIR,
+    path.resolve(process.cwd(), "artifacts/noted-ai/dist/public"),
+    path.resolve(process.cwd(), "../noted-ai/dist/public"),
+    path.resolve(__dirname, "../../noted-ai/dist/public"),
+    path.resolve(__dirname, "../noted-ai/dist/public"),
+  ].filter((value): value is string => Boolean(value));
+
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, "index.html"))) {
+      return dir;
+    }
+  }
+  return null;
+}
 
 app.use(
   pinoHttp({
@@ -33,12 +52,11 @@ app.use((_req: Request, res: Response, next: NextFunction) => {
   res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   res.setHeader("X-XSS-Protection", "1; mode=block");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  res.setHeader("Content-Security-Policy", "default-src 'self'");
   next();
 });
 
 const allowedOrigins = process.env.CORS_ORIGIN
-  ? process.env.CORS_ORIGIN.split(",")
+  ? process.env.CORS_ORIGIN.split(",").map((origin) => origin.trim()).filter(Boolean)
   : ["http://localhost:5173", "http://localhost:3000", "http://127.0.0.1:5173"];
 
 app.use(
@@ -58,7 +76,43 @@ app.use(
 app.use(express.json({ limit: "16mb" }));
 app.use(express.urlencoded({ extended: true, limit: "16mb" }));
 
-app.use("/api", router);
+// Strict API CSP scoped to /api JSON/SSE endpoints so HTML pages can load fonts, Supabase, and WebLLM
+app.use(
+  "/api",
+  (_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader("Content-Security-Policy", "default-src 'self'");
+    next();
+  },
+  router,
+);
+
+// Serve built Vite SPA frontend when present (enables single-server web deployment)
+const frontendDistDir = resolveFrontendDistDir();
+if (frontendDistDir) {
+  const indexHtmlPath = path.join(frontendDistDir, "index.html");
+  app.use(
+    "/assets",
+    express.static(path.join(frontendDistDir, "assets"), {
+      maxAge: "1y",
+      immutable: true,
+    }),
+  );
+  app.use(
+    express.static(frontendDistDir, {
+      index: false,
+      maxAge: "1h",
+    }),
+  );
+
+  app.get(/^\/(?!api(?:\/|$)).*/, (req: Request, res: Response, next: NextFunction) => {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      next();
+      return;
+    }
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(indexHtmlPath);
+  });
+}
 
 // Production Error Handling (handle Multer/payload errors clearly without leaking stack traces)
 app.use((err: any, req: Request, res: Response, _next: NextFunction) => {

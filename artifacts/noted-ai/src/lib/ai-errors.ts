@@ -86,7 +86,13 @@ export function classifyAiActionError(
     };
   }
 
-  if (lower.includes('cannot reach ollama') || lower.includes('econnrefused') || (lower.includes('ollama') && lower.includes('not installed'))) {
+  if (
+    lower.includes('cannot reach ollama') ||
+    lower.includes('could not reach local ollama') ||
+    lower.includes('ollama_origins') ||
+    lower.includes('econnrefused') ||
+    (lower.includes('ollama') && lower.includes('not installed'))
+  ) {
     return {
       kind: 'ollama',
       title: 'Local Ollama unavailable',
