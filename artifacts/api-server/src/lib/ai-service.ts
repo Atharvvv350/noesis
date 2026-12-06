@@ -36,6 +36,8 @@ export interface GeminiMessage {
 export const GEMINI_DEFAULT_MODEL = "gemini-flash-latest";
 export const GEMINI_LITE_MODEL = "gemini-3.5-flash-lite";
 export const GEMINI_FALLBACK_LITE_MODEL = "gemini-flash-lite-latest";
+export const GEMINI_STABLE_FLASH_MODEL = "gemini-2.5-flash";
+export const GEMINI_STABLE_LITE_MODEL = "gemini-2.5-flash-lite";
 export const OPENAI_DEFAULT_MODEL = "gpt-4o-mini";
 export const CLAUDE_DEFAULT_MODEL = "claude-sonnet-4-20250514";
 export const OLLAMA_DEFAULT_BASE_URL = "http://127.0.0.1:11434";
@@ -431,7 +433,7 @@ interface GeminiRequestParams {
   signal?: AbortSignal;
 }
 
-const GEMINI_FALLBACK_HEADER_TIMEOUT_MS = 15_000;
+const GEMINI_FALLBACK_HEADER_TIMEOUT_MS = 8_000;
 
 /**
  * Send a Gemini generateContent or streamGenerateContent request with automatic
@@ -443,7 +445,13 @@ async function fetchGeminiWithModelFallback(
 ): Promise<globalThis.Response> {
   const primaryModel = params.model ?? GEMINI_DEFAULT_MODEL;
   const candidateModels = Array.from(
-    new Set([primaryModel, GEMINI_LITE_MODEL, GEMINI_FALLBACK_LITE_MODEL]),
+    new Set([
+      primaryModel,
+      GEMINI_LITE_MODEL,
+      GEMINI_STABLE_FLASH_MODEL,
+      GEMINI_STABLE_LITE_MODEL,
+      GEMINI_FALLBACK_LITE_MODEL,
+    ]),
   );
 
   let lastErrorMessage = "Gemini request failed";
