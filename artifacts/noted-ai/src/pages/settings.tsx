@@ -9,7 +9,11 @@ import {
   type AiProviderPreference,
 } from '@workspace/api-client-react';
 import { supabase } from '@/lib/supabase';
-import { isVisionCapableOllamaModel } from '@/lib/ocr-capability';
+import {
+  isDedicatedOcrOllamaModel,
+  isVisionCapableOllamaModel,
+  resolveOcrOllamaModel,
+} from '@/lib/ocr-capability';
 import {
   isLoopbackOllamaUrl,
   isRemoteWebsiteOrigin,
@@ -24,6 +28,7 @@ import {
   getLocalAiEnginePreference,
   getOllamaBaseUrl,
   getOllamaModel,
+  getOllamaOcrModel,
   getThemePreference,
   getWebLlmModel,
   getWebLlmModelOption,
@@ -33,6 +38,7 @@ import {
   setLocalAiEnginePreference,
   setOllamaBaseUrl,
   setOllamaModel,
+  setOllamaOcrModel,
   setWebLlmModel,
   WEBLLM_MODEL_OPTIONS,
   type AiEnginePreference,
@@ -108,6 +114,7 @@ interface KeyFieldConfig {
   linkUrl: string;
   linkLabel: string;
   isSaved: boolean;
+  needsResave: boolean;
   value: string;
   setValue: (v: string) => void;
 }
@@ -139,6 +146,7 @@ export default function SettingsPage() {
   );
   const [ollamaUrlInput, setOllamaUrlInput] = useState(() => getOllamaBaseUrl());
   const [ollamaModelInput, setOllamaModelInput] = useState(() => getOllamaModel());
+  const [ollamaOcrModelInput, setOllamaOcrModelInput] = useState(() => getOllamaOcrModel());
   const [ollamaProbe, setOllamaProbe] = useState<{
     checking: boolean;
     checked: boolean;
@@ -264,6 +272,7 @@ export default function SettingsPage() {
     autoRoutingMode !== getAutoRoutingMode() ||
     ollamaUrlInput.trim() !== getOllamaBaseUrl() ||
     ollamaModelInput.trim() !== getOllamaModel() ||
+    ollamaOcrModelInput.trim() !== getOllamaOcrModel() ||
     webLlmModelInput !== getWebLlmModel() ||
     mode !== initialMode;
 
@@ -286,6 +295,7 @@ export default function SettingsPage() {
     setAutoRoutingModeState(getAutoRoutingMode());
     setOllamaUrlInput(getOllamaBaseUrl());
     setOllamaModelInput(getOllamaModel());
+    setOllamaOcrModelInput(getOllamaOcrModel());
     setWebLlmModelInput(getWebLlmModel());
   };
 
@@ -296,6 +306,7 @@ export default function SettingsPage() {
     setAutoRoutingMode(autoRoutingMode);
     setOllamaBaseUrl(ollamaUrlInput);
     setOllamaModel(ollamaModelInput);
+    setOllamaOcrModel(ollamaOcrModelInput);
     setWebLlmModel(webLlmModelInput);
 
     const payload: Record<string, string | null | undefined> = {
@@ -321,6 +332,7 @@ export default function SettingsPage() {
           setGeminiKey('');
           setOpenaiKey('');
           setClaudeKey('');
+          setVerifyFeedback({});
           setConfirmClearKeysOpen(false);
           queryClient.invalidateQueries({ queryKey: getGetProfileQueryKey() });
           onSaved?.();
@@ -579,37 +591,60 @@ export default function SettingsPage() {
     );
   }
 
+  const profileFlags = profile as
+    | (typeof profile & {
+        byok_gemini_decrypt_error?: boolean;
+        byok_openai_decrypt_error?: boolean;
+        byok_claude_decrypt_error?: boolean;
+      })
+    | undefined;
+
   const keyFields: KeyFieldConfig[] = [
     {
       id: 'gemini',
       label: 'Google Gemini API Key',
-      placeholder: profile?.has_byok_gemini ? '•••••••••••••••• (Saved — enter new key to replace)' : 'AIza...',
+      placeholder: profileFlags?.byok_gemini_decrypt_error
+        ? 'Paste your Gemini key and click Save to refresh'
+        : profile?.has_byok_gemini
+          ? '••••••••••••••••••••••••'
+          : 'AIza...',
       helpText: 'Powers fast notebook RAG chat, web-grounded search, and image/PDF OCR.',
       linkUrl: 'https://aistudio.google.com/app/apikey',
       linkLabel: 'Get a free Gemini key',
       isSaved: !!profile?.has_byok_gemini,
+      needsResave: !!profileFlags?.byok_gemini_decrypt_error,
       value: geminiKey,
       setValue: setGeminiKey,
     },
     {
       id: 'openai',
       label: 'OpenAI (ChatGPT) API Key',
-      placeholder: profile?.has_byok_openai ? '•••••••••••••••• (Saved — enter new key to replace)' : 'sk-...',
+      placeholder: profileFlags?.byok_openai_decrypt_error
+        ? 'Paste your OpenAI key and click Save to refresh'
+        : profile?.has_byok_openai
+          ? '••••••••••••••••••••••••'
+          : 'sk-...',
       helpText: 'Powers GPT-4o-mini chat, AI actions, image OCR, and text embeddings.',
       linkUrl: 'https://platform.openai.com/api-keys',
       linkLabel: 'Get an OpenAI key',
       isSaved: !!profile?.has_byok_openai,
+      needsResave: !!profileFlags?.byok_openai_decrypt_error,
       value: openaiKey,
       setValue: setOpenaiKey,
     },
     {
       id: 'claude',
       label: 'Claude (Anthropic) API Key',
-      placeholder: profile?.has_byok_claude ? '•••••••••••••••• (Saved — enter new key to replace)' : 'sk-ant-...',
+      placeholder: profileFlags?.byok_claude_decrypt_error
+        ? 'Paste your Claude key and click Save to refresh'
+        : profile?.has_byok_claude
+          ? '••••••••••••••••••••••••'
+          : 'sk-ant-...',
       helpText: 'Powers Claude Sonnet for grounded note Q&A, writing actions, and document OCR.',
       linkUrl: 'https://console.anthropic.com/settings/keys',
       linkLabel: 'Get a Claude key',
       isSaved: !!profile?.has_byok_claude,
+      needsResave: !!profileFlags?.byok_claude_decrypt_error,
       value: claudeKey,
       setValue: setClaudeKey,
     },
@@ -617,7 +652,7 @@ export default function SettingsPage() {
 
   return (
     <div className="min-h-[100dvh] bg-background">
-      <header className="border-b bg-card/80 backdrop-blur sticky top-0 z-10">
+      <header className="border-b border-border/80 bg-card/90 backdrop-blur-sm sticky top-0 z-10">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4 sm:px-6 py-3.5">
           <div className="flex items-center gap-3">
             <Button
@@ -812,7 +847,7 @@ export default function SettingsPage() {
                       </p>
                     </div>
 
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-3">
                       <div className="space-y-1.5">
                         <Label htmlFor="ollama-url" className="text-xs">Ollama Server URL</Label>
                         <div className="flex gap-2">
@@ -840,39 +875,82 @@ export default function SettingsPage() {
                         </div>
                       </div>
 
-                      <div className="space-y-1.5">
-                        <Label htmlFor="ollama-model" className="text-xs">Ollama Model</Label>
-                        {ollamaProbe.models.length > 0 ? (
-                          <Select
-                            value={ollamaModelInput || '__auto__'}
-                            onValueChange={(val) => setOllamaModelInput(val === '__auto__' ? '' : val)}
-                          >
-                            <SelectTrigger id="ollama-model" className="min-h-10 sm:min-h-9 text-xs">
-                              <SelectValue placeholder="Auto-detect installed model" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="__auto__">Auto-detect ({ollamaProbe.models[0]})</SelectItem>
-                              {ollamaProbe.models.map((m) => {
-                                const hasVision =
-                                  ollamaProbe.visionModels.includes(m) ||
-                                  isVisionCapableOllamaModel(m);
-                                return (
-                                  <SelectItem key={m} value={m}>
-                                    {m}{hasVision ? ' (vision)' : ' (text-only)'}
-                                  </SelectItem>
-                                );
-                              })}
-                            </SelectContent>
-                          </Select>
-                        ) : (
-                          <Input
-                            id="ollama-model"
-                            value={ollamaModelInput}
-                            onChange={(e) => setOllamaModelInput(e.target.value)}
-                            placeholder="Auto-detect (or e.g. llama3.2)"
-                            className="min-h-10 sm:min-h-9 text-xs font-mono"
-                          />
-                        )}
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <Label htmlFor="ollama-model" className="text-xs">Ollama Model (Chat &amp; Actions)</Label>
+                          {ollamaProbe.models.length > 0 ? (
+                            <Select
+                              value={ollamaModelInput || '__auto__'}
+                              onValueChange={(val) => setOllamaModelInput(val === '__auto__' ? '' : val)}
+                            >
+                              <SelectTrigger id="ollama-model" className="min-h-10 sm:min-h-9 text-xs">
+                                <SelectValue placeholder="Auto-detect installed model" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__auto__">
+                                  Auto-detect ({ollamaProbe.models.find((m) => !isDedicatedOcrOllamaModel(m)) ?? ollamaProbe.models[0]})
+                                </SelectItem>
+                                {ollamaProbe.models.map((m) => {
+                                  const isOcr = isDedicatedOcrOllamaModel(m);
+                                  const hasVision =
+                                    ollamaProbe.visionModels.includes(m) ||
+                                    isVisionCapableOllamaModel(m);
+                                  return (
+                                    <SelectItem key={m} value={m}>
+                                      {m}{isOcr ? ' (OCR)' : hasVision ? ' (vision)' : ' (text-only)'}
+                                    </SelectItem>
+                                  );
+                                })}
+                              </SelectContent>
+                            </Select>
+                          ) : (
+                            <Input
+                              id="ollama-model"
+                              value={ollamaModelInput}
+                              onChange={(e) => setOllamaModelInput(e.target.value)}
+                              placeholder="Auto-detect (or e.g. llama3.2)"
+                              className="min-h-10 sm:min-h-9 text-xs font-mono"
+                            />
+                          )}
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <Label htmlFor="ollama-ocr-model" className="text-xs">Ollama OCR Model (Images)</Label>
+                          {ollamaProbe.models.length > 0 ? (
+                            <Select
+                              value={ollamaOcrModelInput || '__auto__'}
+                              onValueChange={(val) => setOllamaOcrModelInput(val === '__auto__' ? '' : val)}
+                            >
+                              <SelectTrigger id="ollama-ocr-model" className="min-h-10 sm:min-h-9 text-xs">
+                                <SelectValue placeholder="Auto-detect OCR / vision model" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__auto__">
+                                  Auto-detect ({resolveOcrOllamaModel('', ollamaModelInput, ollamaProbe) ?? 'none'})
+                                </SelectItem>
+                                {ollamaProbe.models.map((m) => {
+                                  const isOcr = isDedicatedOcrOllamaModel(m);
+                                  const hasVision =
+                                    ollamaProbe.visionModels.includes(m) ||
+                                    isVisionCapableOllamaModel(m);
+                                  return (
+                                    <SelectItem key={m} value={m}>
+                                      {m}{isOcr ? ' (OCR)' : hasVision ? ' (vision)' : ' (text-only)'}
+                                    </SelectItem>
+                                  );
+                                })}
+                              </SelectContent>
+                            </Select>
+                          ) : (
+                            <Input
+                              id="ollama-ocr-model"
+                              value={ollamaOcrModelInput}
+                              onChange={(e) => setOllamaOcrModelInput(e.target.value)}
+                              placeholder="Auto-detect (e.g. richardyoung/lightonocr-3-4b)"
+                              className="min-h-10 sm:min-h-9 text-xs font-mono"
+                            />
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -1116,12 +1194,17 @@ export default function SettingsPage() {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
                           <Label htmlFor={`${field.id}-key`}>{field.label}</Label>
-                          {field.isSaved && (
+                          {field.isSaved && field.needsResave ? (
+                            <Badge variant="destructive" className="text-xs gap-1">
+                              <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                              Needs re-save
+                            </Badge>
+                          ) : field.isSaved ? (
                             <Badge variant="secondary" className="text-xs gap-1">
                               <Check className="h-3 w-3 text-primary" aria-hidden="true" />
                               Saved
                             </Badge>
-                          )}
+                          ) : null}
                           {feedback && (
                             <Badge
                               variant={feedback.valid ? 'outline' : 'destructive'}
@@ -1160,7 +1243,11 @@ export default function SettingsPage() {
                               setVerifyFeedback((prev) => ({ ...prev, [field.id]: undefined }));
                             }}
                             disabled={mode !== 'power'}
-                            className="pr-11 min-h-11 sm:min-h-9"
+                            className={`pr-11 min-h-11 sm:min-h-9 ${
+                              field.isSaved && !field.needsResave && !field.value
+                                ? 'placeholder:text-foreground placeholder:opacity-100 placeholder:tracking-wide'
+                                : ''
+                            }`}
                           />
                           <button
                             type="button"
@@ -1208,6 +1295,11 @@ export default function SettingsPage() {
                         )}
                       </div>
                       <p className="text-xs text-muted-foreground max-w-[65ch]">{field.helpText}</p>
+                      {field.needsResave && (
+                        <p className="text-xs text-destructive max-w-[65ch]">
+                          Saved key was encrypted with an older server secret. Paste your key above and click Save AI settings — no need to remove it first.
+                        </p>
+                      )}
                     </div>
                   );
                   })}

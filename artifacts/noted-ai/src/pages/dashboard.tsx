@@ -440,22 +440,15 @@ export default function Dashboard() {
 
       {/* Main study desk canvas */}
       <main className="relative flex-1 overflow-y-auto px-4 sm:px-6 py-7 sm:py-9">
-        {/* Quiet archival paper ambiance */}
+        {/* Quiet honed-limestone studio lighting (no dot-grid wallpaper) */}
         <div aria-hidden="true" className="pointer-events-none fixed inset-0 top-14 overflow-hidden">
           <div
             className="absolute inset-0"
             style={{
               backgroundImage: [
-                'radial-gradient(ellipse 68% 44% at 14% 0%, hsl(var(--primary) / 0.065), transparent 72%)',
-                'radial-gradient(ellipse 52% 40% at 88% 8%, hsl(var(--accent) / 0.045), transparent 72%)',
+                'radial-gradient(ellipse 68% 44% at 14% 0%, hsl(var(--primary) / 0.045), transparent 72%)',
+                'radial-gradient(ellipse 52% 40% at 88% 8%, hsl(var(--accent) / 0.035), transparent 72%)',
               ].join(', '),
-            }}
-          />
-          <div
-            className="absolute inset-0 opacity-60 dark:opacity-45"
-            style={{
-              backgroundImage: 'radial-gradient(hsl(var(--border) / 0.52) 1px, transparent 1px)',
-              backgroundSize: '24px 24px',
             }}
           />
         </div>
@@ -693,7 +686,7 @@ export default function Dashboard() {
               {featuredNotebook && (
                 <section aria-label="Recently active notebook">
                   <Card
-                    className="stagger-item card-hover-lift transition-[border-color,box-shadow] duration-200 border-primary/30 hover:border-primary/50 shadow hover:shadow-md relative group overflow-hidden"
+                    className="stagger-item card-hover-lift transition-[border-color,box-shadow] duration-200 border-primary/30 hover:border-primary/55 shadow hover:shadow-md relative group overflow-hidden"
                     data-testid={`card-notebook-${featuredNotebook.id}`}
                   >
                     <Link

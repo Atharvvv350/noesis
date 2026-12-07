@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Noesis — Supabase Email Templates</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f3f0ea;
+      --card: #fcfbf8;
+      --muted-surface: #eeebe7;
+      --slip: #f3efe9;
+      --ink: #1c1917;
+      --muted: #5e5852;
+      --border: #d6d0c6;
+      --primary: #7a2e2e;
+      --primary-fg: #fcfbf8;
+      --accent: #913b3b;
+      --font-serif: 'EB Garamond', Georgia, 'Times New Roman', serif;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    ::selection {
+      background: rgba(122, 46, 46, 0.16);
+      color: var(--ink);
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100dvh;
+      background-color: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    .header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      border-bottom: 1px solid var(--border);
+      background: rgba(252, 251, 248, 0.94);
+      backdrop-filter: blur(8px);
+    }
+    .header-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-seal {
+      width: 36px;
+      height: 36px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--card);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--primary);
+      flex-shrink: 0;
+    }
+    .brand-title {
+      font-family: var(--font-serif);
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.1;
+    }
+    .brand-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin-left: 8px;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .segmented {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 8px;
+      background: var(--muted-surface);
+      border: 1px solid var(--border);
+      gap: 2px;
+    }
+    .seg-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+    }
+    .seg-btn:hover { color: var(--ink); }
+    .seg-btn[aria-pressed="true"],
+    .seg-btn[aria-selected="true"] {
+      background: var(--card);
+      color: var(--ink);
+      border-color: var(--border);
+      box-shadow: 0 1px 2px rgba(48, 38, 29, 0.06);
+    }
+    .seg-btn:focus-visible,
+    .btn:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+    .btn {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 8px 14px;
+      min-height: 36px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--ink);
+      cursor: pointer;
+      transition: background-color 160ms ease, border-color 160ms ease;
+    }
+    .btn:hover { background: var(--slip); }
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--primary-fg);
+    }
+    .btn-primary:hover { background: #662525; border-color: #662525; }
+
+    .main {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .page-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .page-title {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: 30px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.15;
+    }
+    .page-desc {
+      margin: 6px 0 0 0;
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--muted);
+      max-width: 65ch;
+    }
+    .template-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 4px;
+      border-radius: 10px;
+      background: var(--muted-surface);
+      border: 1px solid var(--border);
+      width: fit-content;
+    }
+    .meta-bar {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      box-shadow: 0 1px 2px rgba(48, 38, 29, 0.04);
+    }
+    .meta-info {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+    .meta-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 13px;
+    }
+    .meta-label {
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .meta-code {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      background: var(--slip);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 8px;
+      color: var(--ink);
+    }
+    .meta-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .stage {
+      background: var(--muted-surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      min-height: 640px;
+    }
+    .device-frame {
+      width: 100%;
+      max-width: 660px;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--card);
+      box-shadow: 0 6px 14px rgba(48, 38, 29, 0.08);
+      transition: max-width 220ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .device-frame.mobile {
+      max-width: 375px;
+    }
+    .inbox-chrome {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--card);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .inbox-subject {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .inbox-sender {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .preview-iframe {
+      width: 100%;
+      height: 640px;
+      border: 0;
+      display: block;
+      background: #f3f0ea;
+    }
+    .source-panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .source-panel[hidden] { display: none; }
+    .source-head {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      background: var(--slip);
+    }
+    .source-pre {
+      margin: 0;
+      padding: 16px;
+      max-height: 360px;
+      overflow: auto;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--ink);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    @media (max-width: 640px) {
+      .header-inner { padding: 12px 16px; }
+      .main { padding: 16px; }
+      .stage { padding: 12px; }
+      .brand-sub { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-seal" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path d="M12 5.2C10.1 4.2 7.5 4.2 5 5V18.2C7.5 17.4 10.1 17.4 12 18.6C13.9 17.4 16.5 17.4 19 18.2V5C16.5 4.2 13.9 4.2 12 5.2Z" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/>
+            <path d="M12 5.2V18.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M7.2 8.6H9.8M7.2 11.4H9.4M14.2 8.6H16.8M14.6 11.4H16.8" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" opacity="0.72"/>
+            <circle cx="15.8" cy="14.2" r="1.1" fill="#913b3b"/>
+          </svg>
+        </div>
+        <div>
+          <span class="brand-title">Noesis</span>
+          <span class="brand-sub">Supabase Auth Email Studio</span>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="segmented" role="group" aria-label="Viewport width">
+          <button type="button" class="seg-btn" data-viewport="desktop" aria-pressed="true">Desktop</button>
+          <button type="button" class="seg-btn" data-viewport="mobile" aria-pressed="false">Mobile · 375px</button>
+        </div>
+        <div class="segmented" role="group" aria-label="Email color scheme">
+          <button type="button" class="seg-btn" data-theme="light" aria-pressed="true">Light Paper</button>
+          <button type="button" class="seg-btn" data-theme="dark" aria-pressed="false">Dark Charcoal</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="main">
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">Auth email templates</h1>
+        <p class="page-desc">
+          Aligned with Noesis’s Oxblood Folio palette and typography, built with table-safe HTML and zero external images so Gmail, Apple Mail, and Outlook render cleanly. Copy any template below into Supabase Dashboard &rarr; Authentication &rarr; Emails.
+        </p>
+      </div>
+    </div>
+
+    <div class="template-tabs" role="tablist" aria-label="Supabase email template">
+      
+      <button
+        type="button"
+        role="tab"
+        id="tab-confirm-signup"
+        class="seg-btn"
+        aria-selected="true"
+        tabindex="0"
+        data-template="confirm-signup"
+      >Confirm signup</button>
+      <button
+        type="button"
+        role="tab"
+        id="tab-reset-password"
+        class="seg-btn"
+        aria-selected="false"
+        tabindex="-1"
+        data-template="reset-password"
+      >Reset password</button>
+      <button
+        type="button"
+        role="tab"
+        id="tab-magic-link"
+        class="seg-btn"
+        aria-selected="false"
+        tabindex="-1"
+        data-template="magic-link"
+      >Magic Link</button>
+      <button
+        type="button"
+        role="tab"
+        id="tab-change-email"
+        class="seg-btn"
+        aria-selected="false"
+        tabindex="-1"
+        data-template="change-email"
+      >Change Email Address</button>
+    </div>
+
+    <section class="meta-bar" aria-live="polite">
+      <div class="meta-info">
+        <div class="meta-row">
+          <span class="meta-label">Supabase template:</span>
+          <strong id="meta-name"></strong>
+          <span class="meta-label">Subject:</span>
+          <code id="meta-subject" class="meta-code"></code>
+        </div>
+        <div class="meta-row">
+          <span id="meta-trigger" class="meta-label"></span>
+        </div>
+      </div>
+      <div class="meta-actions">
+        <button type="button" id="btn-copy-subject" class="btn">Copy Subject</button>
+        <button type="button" id="btn-toggle-source" class="btn" aria-expanded="false">View Source HTML</button>
+        <button type="button" id="btn-copy-html" class="btn btn-primary">Copy Supabase HTML</button>
+      </div>
+    </section>
+
+    <section class="source-panel" id="source-panel" hidden>
+      <div class="source-head">
+        <span id="source-filename"></span>
+        <span>Contains Supabase Go template placeholders ({{ .ConfirmationURL }}, {{ .Email }}, {{ .SiteURL }})</span>
+      </div>
+      <pre id="source-code" class="source-pre"></pre>
+    </section>
+
+    <section class="stage" aria-label="Rendered email preview">
+      <div id="device-frame" class="device-frame">
+        <div class="inbox-chrome">
+          <div id="inbox-subject" class="inbox-subject"></div>
+          <div class="inbox-sender">Noesis &lt;noreply@mail.app.supabase.io&gt; &rarr; to elena.vance@university.edu</div>
+        </div>
+        <iframe id="preview-iframe" class="preview-iframe" title="Email template preview"></iframe>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const TEMPLATES = [{"id":"confirm-signup","filename":"confirm-signup.html","supabaseName":"Confirm signup","triggerNote":"Sent after creating an account with email and password (or resending verification).","subject":"Confirm your Noesis account","sampleData":{"{{ .Email }}":"elena.vance@university.edu","{{ .NewEmail }}":"","{{ .ConfirmationURL }}":"https://noesis.app/auth/v1/verify?token=pkce_8f3a91c0d4e2&type=signup&redirect_to=https://noesis.app/dashboard","{{ .SiteURL }}":"https://noesis.app"},"html":"<!DOCTYPE html>\n<html lang=\"en\" xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\">\n<head>\n  <meta charset=\"utf-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n  <meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge\" />\n  <meta name=\"x-apple-disable-message-reformatting\" />\n  <meta name=\"color-scheme\" content=\"light dark\" />\n  <meta name=\"supported-color-schemes\" content=\"light dark\" />\n  <title>Confirm your Noesis account</title>\n  <!--[if mso]>\n  <noscript>\n    <xml>\n      <o:OfficeDocumentSettings>\n        <o:PixelsPerInch>96</o:PixelsPerInch>\n      </o:OfficeDocumentSettings>\n    </xml>\n  </noscript>\n  <![endif]-->\n  <link rel=\"preconnect\" href=\"https://fonts.googleapis.com\" />\n  <link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin />\n  <link href=\"https://fonts.googleapis.com/css2?family=EB+Garamond:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap\" rel=\"stylesheet\" />\n  <style>\n    :root {\n      color-scheme: light dark;\n      supported-color-schemes: light dark;\n    }\n    html, body {\n      margin: 0 !important;\n      padding: 0 !important;\n      width: 100% !important;\n      height: 100% !important;\n      background-color: #f3f0ea;\n      -webkit-text-size-adjust: 100%;\n      -ms-text-size-adjust: 100%;\n    }\n    table, td {\n      mso-table-lspace: 0pt;\n      mso-table-rspace: 0pt;\n    }\n    a[x-apple-data-detectors],\n    u + #body a,\n    #MessageViewBody a {\n      color: inherit !important;\n      text-decoration: none !important;\n    }\n    .cta-link:hover {\n      background-color: #662525 !important;\n    }\n    @media only screen and (max-width: 620px) {\n      .email-shell {\n        padding: 20px 12px 28px 12px !important;\n      }\n      .folio-card-pad {\n        padding: 24px 20px 24px 20px !important;\n      }\n      .folio-heading {\n        font-size: 26px !important;\n        line-height: 1.2 !important;\n      }\n      .cta-cell {\n        width: 100% !important;\n        display: block !important;\n      }\n      .cta-link {\n        display: block !important;\n        text-align: center !important;\n      }\n    }\n    @media (prefers-color-scheme: dark) {\n      html, body, .email-bg {\n        background-color: #141210 !important;\n        color: #f2ede4 !important;\n      }\n      .folio-card {\n        background-color: #1d1a17 !important;\n        border-color: #352f29 !important;\n      }\n      .seal-frame {\n        background-color: #1d1a17 !important;\n        border-color: #352f29 !important;\n      }\n      .folio-leaf, .folio-line {\n        border-color: #c7864d !important;\n      }\n      .folio-dot {\n        background-color: #cc6a5c !important;\n      }\n      .ink-primary, .ink-strong, .folio-heading {\n        color: #f2ede4 !important;\n      }\n      .ink-muted {\n        color: #aba296 !important;\n      }\n      .hairline-rule {\n        border-top-color: #2c2722 !important;\n      }\n      .slip-box {\n        background-color: #24201c !important;\n        border-color: #352f29 !important;\n      }\n      .cta-cell, .cta-link {\n        background-color: #c7864d !important;\n        border-color: #c7864d !important;\n        color: #141210 !important;\n      }\n      .cta-link:hover {\n        background-color: #d6945b !important;\n      }\n      .url-text {\n        color: #c7864d !important;\n      }\n    }\n    [data-ogsc] .email-bg {\n      background-color: #141210 !important;\n    }\n    [data-ogsc] .folio-card {\n      background-color: #1d1a17 !important;\n      border-color: #352f29 !important;\n    }\n    [data-ogsc] .ink-primary, [data-ogsc] .ink-strong, [data-ogsc] .folio-heading {\n      color: #f2ede4 !important;\n    }\n    [data-ogsc] .ink-muted {\n      color: #aba296 !important;\n    }\n    [data-ogsc] .slip-box {\n      background-color: #24201c !important;\n      border-color: #352f29 !important;\n    }\n    [data-ogsc] .cta-cell, [data-ogsc] .cta-link {\n      background-color: #c7864d !important;\n      color: #141210 !important;\n    }\n  </style>\n</head>\n<body id=\"body\" class=\"email-bg\" style=\"margin: 0; padding: 0; background-color: #f3f0ea; color: #1c1917; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;\">\n  <!-- Preheader -->\n  <div style=\"display: none; font-size: 1px; color: #f3f0ea; line-height: 1px; max-height: 0px; max-width: 0px; opacity: 0; overflow: hidden; mso-hide: all;\">\n    Confirm your email address to open your Noesis notebooks.&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;\n  </div>\n\n  <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" class=\"email-bg\" bgcolor=\"#f3f0ea\" style=\"background-color: #f3f0ea; width: 100%;\">\n    <tr>\n      <td align=\"center\" class=\"email-shell\" style=\"padding: 36px 16px 40px 16px;\">\n        <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"max-width: 560px; width: 100%; margin: 0 auto;\">\n          <!-- Masthead -->\n          <tr>\n            <td style=\"padding: 0 4px 18px 4px;\">\n              <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n                <tr>\n                  <td style=\"vertical-align: middle; width: 48px;\">\n                    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"border-collapse: separate;\">\n  <tr>\n    <td class=\"seal-frame\" bgcolor=\"#fcfbf8\" style=\"width: 38px; height: 38px; border: 1px solid #d6d0c6; border-radius: 8px; background-color: #fcfbf8; text-align: center; vertical-align: middle; padding: 7px;\">\n      <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" align=\"center\" style=\"border-collapse: collapse; margin: 0 auto;\">\n        <tr>\n          <td class=\"folio-leaf\" style=\"width: 10px; height: 15px; border: 1.5px solid #7a2e2e; border-right-width: 1px; border-radius: 2px 0 0 2px; padding: 3px 2px 2px 2px; vertical-align: top;\">\n            <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n              <tr><td class=\"folio-line\" style=\"height: 1px; border-bottom: 1.5px solid #7a2e2e; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr><td style=\"height: 3px; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr><td class=\"folio-line\" style=\"height: 1px; border-bottom: 1.5px solid #7a2e2e; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n            </table>\n          </td>\n          <td class=\"folio-leaf\" style=\"width: 10px; height: 15px; border: 1.5px solid #7a2e2e; border-left-width: 1px; border-radius: 0 2px 2px 0; padding: 3px 2px 2px 2px; vertical-align: top;\">\n            <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n              <tr><td class=\"folio-line\" style=\"height: 1px; border-bottom: 1.5px solid #7a2e2e; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr><td style=\"height: 3px; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr><td class=\"folio-line\" style=\"height: 1px; border-bottom: 1.5px solid #7a2e2e; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr><td style=\"height: 2px; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr>\n                <td align=\"right\" style=\"font-size: 0; line-height: 0;\">\n                  <span class=\"folio-dot\" style=\"display: inline-block; width: 4px; height: 4px; border-radius: 9999px; background-color: #913b3b; font-size: 0; line-height: 0;\">&nbsp;</span>\n                </td>\n              </tr>\n            </table>\n          </td>\n        </tr>\n      </table>\n    </td>\n  </tr>\n</table>\n                  </td>\n                  <td style=\"vertical-align: middle; padding-left: 10px;\">\n                    <span class=\"ink-primary\" style=\"font-family: 'EB Garamond', Georgia, 'Times New Roman', serif; font-size: 22px; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; color: #1c1917; display: inline-block; vertical-align: baseline;\">\n                      Noesis\n                    </span>\n                    <span class=\"ink-muted\" style=\"font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 400; line-height: 1.3; color: #5e5852; display: inline-block; padding-left: 8px; vertical-align: baseline;\">\n                      Knowledge, understood.\n                    </span>\n                  </td>\n                </tr>\n              </table>\n            </td>\n          </tr>\n\n          <!-- Warm Cream Folio Sheet -->\n          <tr>\n            <td class=\"folio-card folio-card-pad\" bgcolor=\"#fcfbf8\" style=\"background-color: #fcfbf8; border: 1px solid #d6d0c6; border-radius: 12px; padding: 34px 36px 30px 36px; box-shadow: 0 4px 6px -1px rgba(48, 38, 29, 0.06), 0 2px 4px -1px rgba(48, 38, 29, 0.03);\">\n              <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n                <!-- Heading -->\n                <tr>\n                  <td style=\"padding: 0 0 12px 0;\">\n                    <h1 class=\"folio-heading\" style=\"margin: 0; font-family: 'EB Garamond', Georgia, 'Times New Roman', serif; font-size: 29px; font-weight: 600; line-height: 1.18; letter-spacing: -0.025em; color: #1c1917;\">\n                      Confirm your email address\n                    </h1>\n                  </td>\n                </tr>\n\n                <!-- Lead Copy -->\n                <tr>\n                  <td class=\"ink-muted\" style=\"padding: 0 0 24px 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 15px; font-weight: 400; line-height: 1.65; color: #5e5852;\">\n                    Your study desk for <strong class=\"ink-strong\" style=\"color: #1c1917; font-weight: 600;\">{{ .Email }}</strong> is ready. Confirm your email address below to activate your account and open your notebooks.\n                  </td>\n                </tr>\n\n                <!-- Primary Action Button -->\n                <tr>\n                  <td style=\"padding: 0 0 26px 0;\">\n                    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n                      <tr>\n                        <td class=\"cta-cell\" align=\"center\" bgcolor=\"#7a2e2e\" style=\"background-color: #7a2e2e; border: 1px solid #7a2e2e; border-radius: 6px;\">\n                          <a href=\"{{ .ConfirmationURL }}\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"cta-link\" style=\"display: inline-block; padding: 11px 22px; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 14px; font-weight: 500; line-height: 1.35; color: #fcfbf8; text-decoration: none; border-radius: 6px;\">\n                            Confirm email address\n                          </a>\n                        </td>\n                      </tr>\n                    </table>\n                  </td>\n                </tr>\n\n                <!-- Fallback Link Slip -->\n                <tr>\n                  <td class=\"slip-box\" bgcolor=\"#f3efe9\" style=\"background-color: #f3efe9; border: 1px solid #d6d0c6; border-radius: 8px; padding: 14px 16px;\">\n                    <p class=\"ink-muted\" style=\"margin: 0 0 6px 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 500; line-height: 1.4; color: #5e5852;\">\n                      Or paste this confirmation link into your browser\n                    </p>\n                    <p style=\"margin: 0; font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.5; word-break: break-all; overflow-wrap: anywhere;\">\n                      <a href=\"{{ .ConfirmationURL }}\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"url-text\" style=\"color: #7a2e2e; text-decoration: underline;\">{{ .ConfirmationURL }}</a>\n                    </p>\n                  </td>\n                </tr>\n\n                <!-- Divider & Reassurance -->\n                <tr>\n                  <td style=\"padding: 24px 0 0 0;\">\n                    <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n                      <tr>\n                        <td class=\"hairline-rule\" style=\"border-top: 1px solid #e0dad0; padding-top: 18px;\">\n                          <p class=\"ink-muted\" style=\"margin: 0 0 8px 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.6; color: #5e5852;\">\n                            Your notes and uploaded files stay yours—never shared.\n                          </p>\n                          <p class=\"ink-muted\" style=\"margin: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; line-height: 1.55; color: #5e5852;\">\n                            If you did not create a Noesis account, you can safely ignore this message—no account will be activated.\n                          </p>\n                        </td>\n                      </tr>\n                    </table>\n                  </td>\n                </tr>\n              </table>\n            </td>\n          </tr>\n\n          <!-- Archival Footer -->\n          <tr>\n            <td style=\"padding: 18px 4px 0 4px;\">\n              <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n                <tr>\n                  <td class=\"ink-muted\" style=\"font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; line-height: 1.5; color: #5e5852;\">\n                    Noesis · Private notebooks &amp; grounded synthesis\n                  </td>\n                  <td align=\"right\" class=\"ink-muted\" style=\"font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; line-height: 1.5; color: #5e5852; white-space: nowrap; padding-left: 12px;\">\n                    <a href=\"{{ .SiteURL }}\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"ink-muted\" style=\"color: #5e5852; text-decoration: underline; white-space: nowrap;\">Open Noesis</a>\n                  </td>\n                </tr>\n              </table>\n            </td>\n          </tr>\n        </table>\n      </td>\n    </tr>\n  </table>\n</body>\n</html>\n"},{"id":"reset-password","filename":"reset-password.html","supabaseName":"Reset password","triggerNote":"Sent when clicking \"Forgot password?\" on sign-in or \"Send Reset Email\" in Settings.","subject":"Reset your Noesis password","sampleData":{"{{ .Email }}":"elena.vance@university.edu","{{ .NewEmail }}":"","{{ .ConfirmationURL }}":"https://noesis.app/auth/v1/verify?token=pkce_4d2b70e9a1f6&type=recovery&redirect_to=https://noesis.app/login?mode=recovery","{{ .SiteURL }}":"https://noesis.app"},"html":"<!DOCTYPE html>\n<html lang=\"en\" xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\">\n<head>\n  <meta charset=\"utf-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n  <meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge\" />\n  <meta name=\"x-apple-disable-message-reformatting\" />\n  <meta name=\"color-scheme\" content=\"light dark\" />\n  <meta name=\"supported-color-schemes\" content=\"light dark\" />\n  <title>Reset your Noesis password</title>\n  <!--[if mso]>\n  <noscript>\n    <xml>\n      <o:OfficeDocumentSettings>\n        <o:PixelsPerInch>96</o:PixelsPerInch>\n      </o:OfficeDocumentSettings>\n    </xml>\n  </noscript>\n  <![endif]-->\n  <link rel=\"preconnect\" href=\"https://fonts.googleapis.com\" />\n  <link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin />\n  <link href=\"https://fonts.googleapis.com/css2?family=EB+Garamond:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap\" rel=\"stylesheet\" />\n  <style>\n    :root {\n      color-scheme: light dark;\n      supported-color-schemes: light dark;\n    }\n    html, body {\n      margin: 0 !important;\n      padding: 0 !important;\n      width: 100% !important;\n      height: 100% !important;\n      background-color: #f3f0ea;\n      -webkit-text-size-adjust: 100%;\n      -ms-text-size-adjust: 100%;\n    }\n    table, td {\n      mso-table-lspace: 0pt;\n      mso-table-rspace: 0pt;\n    }\n    a[x-apple-data-detectors],\n    u + #body a,\n    #MessageViewBody a {\n      color: inherit !important;\n      text-decoration: none !important;\n    }\n    .cta-link:hover {\n      background-color: #662525 !important;\n    }\n    @media only screen and (max-width: 620px) {\n      .email-shell {\n        padding: 20px 12px 28px 12px !important;\n      }\n      .folio-card-pad {\n        padding: 24px 20px 24px 20px !important;\n      }\n      .folio-heading {\n        font-size: 26px !important;\n        line-height: 1.2 !important;\n      }\n      .cta-cell {\n        width: 100% !important;\n        display: block !important;\n      }\n      .cta-link {\n        display: block !important;\n        text-align: center !important;\n      }\n    }\n    @media (prefers-color-scheme: dark) {\n      html, body, .email-bg {\n        background-color: #141210 !important;\n        color: #f2ede4 !important;\n      }\n      .folio-card {\n        background-color: #1d1a17 !important;\n        border-color: #352f29 !important;\n      }\n      .seal-frame {\n        background-color: #1d1a17 !important;\n        border-color: #352f29 !important;\n      }\n      .folio-leaf, .folio-line {\n        border-color: #c7864d !important;\n      }\n      .folio-dot {\n        background-color: #cc6a5c !important;\n      }\n      .ink-primary, .ink-strong, .folio-heading {\n        color: #f2ede4 !important;\n      }\n      .ink-muted {\n        color: #aba296 !important;\n      }\n      .hairline-rule {\n        border-top-color: #2c2722 !important;\n      }\n      .slip-box {\n        background-color: #24201c !important;\n        border-color: #352f29 !important;\n      }\n      .cta-cell, .cta-link {\n        background-color: #c7864d !important;\n        border-color: #c7864d !important;\n        color: #141210 !important;\n      }\n      .cta-link:hover {\n        background-color: #d6945b !important;\n      }\n      .url-text {\n        color: #c7864d !important;\n      }\n    }\n    [data-ogsc] .email-bg {\n      background-color: #141210 !important;\n    }\n    [data-ogsc] .folio-card {\n      background-color: #1d1a17 !important;\n      border-color: #352f29 !important;\n    }\n    [data-ogsc] .ink-primary, [data-ogsc] .ink-strong, [data-ogsc] .folio-heading {\n      color: #f2ede4 !important;\n    }\n    [data-ogsc] .ink-muted {\n      color: #aba296 !important;\n    }\n    [data-ogsc] .slip-box {\n      background-color: #24201c !important;\n      border-color: #352f29 !important;\n    }\n    [data-ogsc] .cta-cell, [data-ogsc] .cta-link {\n      background-color: #c7864d !important;\n      color: #141210 !important;\n    }\n  </style>\n</head>\n<body id=\"body\" class=\"email-bg\" style=\"margin: 0; padding: 0; background-color: #f3f0ea; color: #1c1917; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;\">\n  <!-- Preheader -->\n  <div style=\"display: none; font-size: 1px; color: #f3f0ea; line-height: 1px; max-height: 0px; max-width: 0px; opacity: 0; overflow: hidden; mso-hide: all;\">\n    Use this secure link to choose a new password for your Noesis account.&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;\n  </div>\n\n  <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" class=\"email-bg\" bgcolor=\"#f3f0ea\" style=\"background-color: #f3f0ea; width: 100%;\">\n    <tr>\n      <td align=\"center\" class=\"email-shell\" style=\"padding: 36px 16px 40px 16px;\">\n        <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"max-width: 560px; width: 100%; margin: 0 auto;\">\n          <!-- Masthead -->\n          <tr>\n            <td style=\"padding: 0 4px 18px 4px;\">\n              <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n                <tr>\n                  <td style=\"vertical-align: middle; width: 48px;\">\n                    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"border-collapse: separate;\">\n  <tr>\n    <td class=\"seal-frame\" bgcolor=\"#fcfbf8\" style=\"width: 38px; height: 38px; border: 1px solid #d6d0c6; border-radius: 8px; background-color: #fcfbf8; text-align: center; vertical-align: middle; padding: 7px;\">\n      <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" align=\"center\" style=\"border-collapse: collapse; margin: 0 auto;\">\n        <tr>\n          <td class=\"folio-leaf\" style=\"width: 10px; height: 15px; border: 1.5px solid #7a2e2e; border-right-width: 1px; border-radius: 2px 0 0 2px; padding: 3px 2px 2px 2px; vertical-align: top;\">\n            <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n              <tr><td class=\"folio-line\" style=\"height: 1px; border-bottom: 1.5px solid #7a2e2e; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr><td style=\"height: 3px; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr><td class=\"folio-line\" style=\"height: 1px; border-bottom: 1.5px solid #7a2e2e; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n            </table>\n          </td>\n          <td class=\"folio-leaf\" style=\"width: 10px; height: 15px; border: 1.5px solid #7a2e2e; border-left-width: 1px; border-radius: 0 2px 2px 0; padding: 3px 2px 2px 2px; vertical-align: top;\">\n            <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n              <tr><td class=\"folio-line\" style=\"height: 1px; border-bottom: 1.5px solid #7a2e2e; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr><td style=\"height: 3px; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr><td class=\"folio-line\" style=\"height: 1px; border-bottom: 1.5px solid #7a2e2e; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr><td style=\"height: 2px; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr>\n                <td align=\"right\" style=\"font-size: 0; line-height: 0;\">\n                  <span class=\"folio-dot\" style=\"display: inline-block; width: 4px; height: 4px; border-radius: 9999px; background-color: #913b3b; font-size: 0; line-height: 0;\">&nbsp;</span>\n                </td>\n              </tr>\n            </table>\n          </td>\n        </tr>\n      </table>\n    </td>\n  </tr>\n</table>\n                  </td>\n                  <td style=\"vertical-align: middle; padding-left: 10px;\">\n                    <span class=\"ink-primary\" style=\"font-family: 'EB Garamond', Georgia, 'Times New Roman', serif; font-size: 22px; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; color: #1c1917; display: inline-block; vertical-align: baseline;\">\n                      Noesis\n                    </span>\n                    <span class=\"ink-muted\" style=\"font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 400; line-height: 1.3; color: #5e5852; display: inline-block; padding-left: 8px; vertical-align: baseline;\">\n                      Knowledge, understood.\n                    </span>\n                  </td>\n                </tr>\n              </table>\n            </td>\n          </tr>\n\n          <!-- Warm Cream Folio Sheet -->\n          <tr>\n            <td class=\"folio-card folio-card-pad\" bgcolor=\"#fcfbf8\" style=\"background-color: #fcfbf8; border: 1px solid #d6d0c6; border-radius: 12px; padding: 34px 36px 30px 36px; box-shadow: 0 4px 6px -1px rgba(48, 38, 29, 0.06), 0 2px 4px -1px rgba(48, 38, 29, 0.03);\">\n              <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n                <!-- Heading -->\n                <tr>\n                  <td style=\"padding: 0 0 12px 0;\">\n                    <h1 class=\"folio-heading\" style=\"margin: 0; font-family: 'EB Garamond', Georgia, 'Times New Roman', serif; font-size: 29px; font-weight: 600; line-height: 1.18; letter-spacing: -0.025em; color: #1c1917;\">\n                      Reset your password\n                    </h1>\n                  </td>\n                </tr>\n\n                <!-- Lead Copy -->\n                <tr>\n                  <td class=\"ink-muted\" style=\"padding: 0 0 24px 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 15px; font-weight: 400; line-height: 1.65; color: #5e5852;\">\n                    A password reset was requested for <strong class=\"ink-strong\" style=\"color: #1c1917; font-weight: 600;\">{{ .Email }}</strong>. Follow the link below to choose a new password and return to your notebooks.\n                  </td>\n                </tr>\n\n                <!-- Primary Action Button -->\n                <tr>\n                  <td style=\"padding: 0 0 26px 0;\">\n                    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n                      <tr>\n                        <td class=\"cta-cell\" align=\"center\" bgcolor=\"#7a2e2e\" style=\"background-color: #7a2e2e; border: 1px solid #7a2e2e; border-radius: 6px;\">\n                          <a href=\"{{ .ConfirmationURL }}\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"cta-link\" style=\"display: inline-block; padding: 11px 22px; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 14px; font-weight: 500; line-height: 1.35; color: #fcfbf8; text-decoration: none; border-radius: 6px;\">\n                            Set a new password\n                          </a>\n                        </td>\n                      </tr>\n                    </table>\n                  </td>\n                </tr>\n\n                <!-- Fallback Link Slip -->\n                <tr>\n                  <td class=\"slip-box\" bgcolor=\"#f3efe9\" style=\"background-color: #f3efe9; border: 1px solid #d6d0c6; border-radius: 8px; padding: 14px 16px;\">\n                    <p class=\"ink-muted\" style=\"margin: 0 0 6px 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 500; line-height: 1.4; color: #5e5852;\">\n                      Or paste this reset link into your browser\n                    </p>\n                    <p style=\"margin: 0; font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.5; word-break: break-all; overflow-wrap: anywhere;\">\n                      <a href=\"{{ .ConfirmationURL }}\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"url-text\" style=\"color: #7a2e2e; text-decoration: underline;\">{{ .ConfirmationURL }}</a>\n                    </p>\n                  </td>\n                </tr>\n\n                <!-- Divider & Reassurance -->\n                <tr>\n                  <td style=\"padding: 24px 0 0 0;\">\n                    <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n                      <tr>\n                        <td class=\"hairline-rule\" style=\"border-top: 1px solid #e0dad0; padding-top: 18px;\">\n                          <p class=\"ink-muted\" style=\"margin: 0 0 8px 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.6; color: #5e5852;\">\n                            This recovery link works once and expires shortly for your security.\n                          </p>\n                          <p class=\"ink-muted\" style=\"margin: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; line-height: 1.55; color: #5e5852;\">\n                            If you didn’t request a password reset, you can safely ignore this email—your existing password remains unchanged.\n                          </p>\n                        </td>\n                      </tr>\n                    </table>\n                  </td>\n                </tr>\n              </table>\n            </td>\n          </tr>\n\n          <!-- Archival Footer -->\n          <tr>\n            <td style=\"padding: 18px 4px 0 4px;\">\n              <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n                <tr>\n                  <td class=\"ink-muted\" style=\"font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; line-height: 1.5; color: #5e5852;\">\n                    Noesis · Private notebooks &amp; grounded synthesis\n                  </td>\n                  <td align=\"right\" class=\"ink-muted\" style=\"font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; line-height: 1.5; color: #5e5852; white-space: nowrap; padding-left: 12px;\">\n                    <a href=\"{{ .SiteURL }}\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"ink-muted\" style=\"color: #5e5852; text-decoration: underline; white-space: nowrap;\">Open Noesis</a>\n                  </td>\n                </tr>\n              </table>\n            </td>\n          </tr>\n        </table>\n      </td>\n    </tr>\n  </table>\n</body>\n</html>\n"},{"id":"magic-link","filename":"magic-link.html","supabaseName":"Magic Link","triggerNote":"Sent for passwordless sign-in or when Supabase issues a one-click sign-in confirmation.","subject":"Your Noesis sign-in link","sampleData":{"{{ .Email }}":"elena.vance@university.edu","{{ .NewEmail }}":"","{{ .ConfirmationURL }}":"https://noesis.app/auth/v1/verify?token=pkce_9c1e55b2a803&type=magiclink&redirect_to=https://noesis.app/dashboard","{{ .SiteURL }}":"https://noesis.app"},"html":"<!DOCTYPE html>\n<html lang=\"en\" xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\">\n<head>\n  <meta charset=\"utf-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n  <meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge\" />\n  <meta name=\"x-apple-disable-message-reformatting\" />\n  <meta name=\"color-scheme\" content=\"light dark\" />\n  <meta name=\"supported-color-schemes\" content=\"light dark\" />\n  <title>Your Noesis sign-in link</title>\n  <!--[if mso]>\n  <noscript>\n    <xml>\n      <o:OfficeDocumentSettings>\n        <o:PixelsPerInch>96</o:PixelsPerInch>\n      </o:OfficeDocumentSettings>\n    </xml>\n  </noscript>\n  <![endif]-->\n  <link rel=\"preconnect\" href=\"https://fonts.googleapis.com\" />\n  <link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin />\n  <link href=\"https://fonts.googleapis.com/css2?family=EB+Garamond:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap\" rel=\"stylesheet\" />\n  <style>\n    :root {\n      color-scheme: light dark;\n      supported-color-schemes: light dark;\n    }\n    html, body {\n      margin: 0 !important;\n      padding: 0 !important;\n      width: 100% !important;\n      height: 100% !important;\n      background-color: #f3f0ea;\n      -webkit-text-size-adjust: 100%;\n      -ms-text-size-adjust: 100%;\n    }\n    table, td {\n      mso-table-lspace: 0pt;\n      mso-table-rspace: 0pt;\n    }\n    a[x-apple-data-detectors],\n    u + #body a,\n    #MessageViewBody a {\n      color: inherit !important;\n      text-decoration: none !important;\n    }\n    .cta-link:hover {\n      background-color: #662525 !important;\n    }\n    @media only screen and (max-width: 620px) {\n      .email-shell {\n        padding: 20px 12px 28px 12px !important;\n      }\n      .folio-card-pad {\n        padding: 24px 20px 24px 20px !important;\n      }\n      .folio-heading {\n        font-size: 26px !important;\n        line-height: 1.2 !important;\n      }\n      .cta-cell {\n        width: 100% !important;\n        display: block !important;\n      }\n      .cta-link {\n        display: block !important;\n        text-align: center !important;\n      }\n    }\n    @media (prefers-color-scheme: dark) {\n      html, body, .email-bg {\n        background-color: #141210 !important;\n        color: #f2ede4 !important;\n      }\n      .folio-card {\n        background-color: #1d1a17 !important;\n        border-color: #352f29 !important;\n      }\n      .seal-frame {\n        background-color: #1d1a17 !important;\n        border-color: #352f29 !important;\n      }\n      .folio-leaf, .folio-line {\n        border-color: #c7864d !important;\n      }\n      .folio-dot {\n        background-color: #cc6a5c !important;\n      }\n      .ink-primary, .ink-strong, .folio-heading {\n        color: #f2ede4 !important;\n      }\n      .ink-muted {\n        color: #aba296 !important;\n      }\n      .hairline-rule {\n        border-top-color: #2c2722 !important;\n      }\n      .slip-box {\n        background-color: #24201c !important;\n        border-color: #352f29 !important;\n      }\n      .cta-cell, .cta-link {\n        background-color: #c7864d !important;\n        border-color: #c7864d !important;\n        color: #141210 !important;\n      }\n      .cta-link:hover {\n        background-color: #d6945b !important;\n      }\n      .url-text {\n        color: #c7864d !important;\n      }\n    }\n    [data-ogsc] .email-bg {\n      background-color: #141210 !important;\n    }\n    [data-ogsc] .folio-card {\n      background-color: #1d1a17 !important;\n      border-color: #352f29 !important;\n    }\n    [data-ogsc] .ink-primary, [data-ogsc] .ink-strong, [data-ogsc] .folio-heading {\n      color: #f2ede4 !important;\n    }\n    [data-ogsc] .ink-muted {\n      color: #aba296 !important;\n    }\n    [data-ogsc] .slip-box {\n      background-color: #24201c !important;\n      border-color: #352f29 !important;\n    }\n    [data-ogsc] .cta-cell, [data-ogsc] .cta-link {\n      background-color: #c7864d !important;\n      color: #141210 !important;\n    }\n  </style>\n</head>\n<body id=\"body\" class=\"email-bg\" style=\"margin: 0; padding: 0; background-color: #f3f0ea; color: #1c1917; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;\">\n  <!-- Preheader -->\n  <div style=\"display: none; font-size: 1px; color: #f3f0ea; line-height: 1px; max-height: 0px; max-width: 0px; opacity: 0; overflow: hidden; mso-hide: all;\">\n    Use this single-use link to sign in to your Noesis study desk.&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;\n  </div>\n\n  <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" class=\"email-bg\" bgcolor=\"#f3f0ea\" style=\"background-color: #f3f0ea; width: 100%;\">\n    <tr>\n      <td align=\"center\" class=\"email-shell\" style=\"padding: 36px 16px 40px 16px;\">\n        <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"max-width: 560px; width: 100%; margin: 0 auto;\">\n          <!-- Masthead -->\n          <tr>\n            <td style=\"padding: 0 4px 18px 4px;\">\n              <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n                <tr>\n                  <td style=\"vertical-align: middle; width: 48px;\">\n                    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"border-collapse: separate;\">\n  <tr>\n    <td class=\"seal-frame\" bgcolor=\"#fcfbf8\" style=\"width: 38px; height: 38px; border: 1px solid #d6d0c6; border-radius: 8px; background-color: #fcfbf8; text-align: center; vertical-align: middle; padding: 7px;\">\n      <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" align=\"center\" style=\"border-collapse: collapse; margin: 0 auto;\">\n        <tr>\n          <td class=\"folio-leaf\" style=\"width: 10px; height: 15px; border: 1.5px solid #7a2e2e; border-right-width: 1px; border-radius: 2px 0 0 2px; padding: 3px 2px 2px 2px; vertical-align: top;\">\n            <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n              <tr><td class=\"folio-line\" style=\"height: 1px; border-bottom: 1.5px solid #7a2e2e; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr><td style=\"height: 3px; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr><td class=\"folio-line\" style=\"height: 1px; border-bottom: 1.5px solid #7a2e2e; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n            </table>\n          </td>\n          <td class=\"folio-leaf\" style=\"width: 10px; height: 15px; border: 1.5px solid #7a2e2e; border-left-width: 1px; border-radius: 0 2px 2px 0; padding: 3px 2px 2px 2px; vertical-align: top;\">\n            <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n              <tr><td class=\"folio-line\" style=\"height: 1px; border-bottom: 1.5px solid #7a2e2e; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr><td style=\"height: 3px; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr><td class=\"folio-line\" style=\"height: 1px; border-bottom: 1.5px solid #7a2e2e; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr><td style=\"height: 2px; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr>\n                <td align=\"right\" style=\"font-size: 0; line-height: 0;\">\n                  <span class=\"folio-dot\" style=\"display: inline-block; width: 4px; height: 4px; border-radius: 9999px; background-color: #913b3b; font-size: 0; line-height: 0;\">&nbsp;</span>\n                </td>\n              </tr>\n            </table>\n          </td>\n        </tr>\n      </table>\n    </td>\n  </tr>\n</table>\n                  </td>\n                  <td style=\"vertical-align: middle; padding-left: 10px;\">\n                    <span class=\"ink-primary\" style=\"font-family: 'EB Garamond', Georgia, 'Times New Roman', serif; font-size: 22px; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; color: #1c1917; display: inline-block; vertical-align: baseline;\">\n                      Noesis\n                    </span>\n                    <span class=\"ink-muted\" style=\"font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 400; line-height: 1.3; color: #5e5852; display: inline-block; padding-left: 8px; vertical-align: baseline;\">\n                      Knowledge, understood.\n                    </span>\n                  </td>\n                </tr>\n              </table>\n            </td>\n          </tr>\n\n          <!-- Warm Cream Folio Sheet -->\n          <tr>\n            <td class=\"folio-card folio-card-pad\" bgcolor=\"#fcfbf8\" style=\"background-color: #fcfbf8; border: 1px solid #d6d0c6; border-radius: 12px; padding: 34px 36px 30px 36px; box-shadow: 0 4px 6px -1px rgba(48, 38, 29, 0.06), 0 2px 4px -1px rgba(48, 38, 29, 0.03);\">\n              <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n                <!-- Heading -->\n                <tr>\n                  <td style=\"padding: 0 0 12px 0;\">\n                    <h1 class=\"folio-heading\" style=\"margin: 0; font-family: 'EB Garamond', Georgia, 'Times New Roman', serif; font-size: 29px; font-weight: 600; line-height: 1.18; letter-spacing: -0.025em; color: #1c1917;\">\n                      Sign in to Noesis\n                    </h1>\n                  </td>\n                </tr>\n\n                <!-- Lead Copy -->\n                <tr>\n                  <td class=\"ink-muted\" style=\"padding: 0 0 24px 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 15px; font-weight: 400; line-height: 1.65; color: #5e5852;\">\n                    Use the single-use sign-in link below to open your Noesis study desk for <strong class=\"ink-strong\" style=\"color: #1c1917; font-weight: 600;\">{{ .Email }}</strong> without entering a password.\n                  </td>\n                </tr>\n\n                <!-- Primary Action Button -->\n                <tr>\n                  <td style=\"padding: 0 0 26px 0;\">\n                    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n                      <tr>\n                        <td class=\"cta-cell\" align=\"center\" bgcolor=\"#7a2e2e\" style=\"background-color: #7a2e2e; border: 1px solid #7a2e2e; border-radius: 6px;\">\n                          <a href=\"{{ .ConfirmationURL }}\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"cta-link\" style=\"display: inline-block; padding: 11px 22px; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 14px; font-weight: 500; line-height: 1.35; color: #fcfbf8; text-decoration: none; border-radius: 6px;\">\n                            Sign in to Noesis\n                          </a>\n                        </td>\n                      </tr>\n                    </table>\n                  </td>\n                </tr>\n\n                <!-- Fallback Link Slip -->\n                <tr>\n                  <td class=\"slip-box\" bgcolor=\"#f3efe9\" style=\"background-color: #f3efe9; border: 1px solid #d6d0c6; border-radius: 8px; padding: 14px 16px;\">\n                    <p class=\"ink-muted\" style=\"margin: 0 0 6px 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 500; line-height: 1.4; color: #5e5852;\">\n                      Or paste this sign-in link into your browser\n                    </p>\n                    <p style=\"margin: 0; font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.5; word-break: break-all; overflow-wrap: anywhere;\">\n                      <a href=\"{{ .ConfirmationURL }}\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"url-text\" style=\"color: #7a2e2e; text-decoration: underline;\">{{ .ConfirmationURL }}</a>\n                    </p>\n                  </td>\n                </tr>\n\n                <!-- Divider & Reassurance -->\n                <tr>\n                  <td style=\"padding: 24px 0 0 0;\">\n                    <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n                      <tr>\n                        <td class=\"hairline-rule\" style=\"border-top: 1px solid #e0dad0; padding-top: 18px;\">\n                          <p class=\"ink-muted\" style=\"margin: 0 0 8px 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.6; color: #5e5852;\">\n                            For your protection, this link is valid for one sign-in and expires automatically.\n                          </p>\n                          <p class=\"ink-muted\" style=\"margin: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; line-height: 1.55; color: #5e5852;\">\n                            If you didn’t request this sign-in link, you can safely ignore this message.\n                          </p>\n                        </td>\n                      </tr>\n                    </table>\n                  </td>\n                </tr>\n              </table>\n            </td>\n          </tr>\n\n          <!-- Archival Footer -->\n          <tr>\n            <td style=\"padding: 18px 4px 0 4px;\">\n              <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n                <tr>\n                  <td class=\"ink-muted\" style=\"font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; line-height: 1.5; color: #5e5852;\">\n                    Noesis · Private notebooks &amp; grounded synthesis\n                  </td>\n                  <td align=\"right\" class=\"ink-muted\" style=\"font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; line-height: 1.5; color: #5e5852; white-space: nowrap; padding-left: 12px;\">\n                    <a href=\"{{ .SiteURL }}\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"ink-muted\" style=\"color: #5e5852; text-decoration: underline; white-space: nowrap;\">Open Noesis</a>\n                  </td>\n                </tr>\n              </table>\n            </td>\n          </tr>\n        </table>\n      </td>\n    </tr>\n  </table>\n</body>\n</html>\n"},{"id":"change-email","filename":"change-email.html","supabaseName":"Change Email Address","triggerNote":"Sent when updating an account email address via Supabase Auth.","subject":"Confirm your new Noesis email","sampleData":{"{{ .Email }}":"elena.vance@university.edu","{{ .NewEmail }}":"elena@research-lab.org","{{ .ConfirmationURL }}":"https://noesis.app/auth/v1/verify?token=pkce_7a6c31f8e294&type=email_change&redirect_to=https://noesis.app/settings","{{ .SiteURL }}":"https://noesis.app"},"html":"<!DOCTYPE html>\n<html lang=\"en\" xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\">\n<head>\n  <meta charset=\"utf-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n  <meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge\" />\n  <meta name=\"x-apple-disable-message-reformatting\" />\n  <meta name=\"color-scheme\" content=\"light dark\" />\n  <meta name=\"supported-color-schemes\" content=\"light dark\" />\n  <title>Confirm your new Noesis email</title>\n  <!--[if mso]>\n  <noscript>\n    <xml>\n      <o:OfficeDocumentSettings>\n        <o:PixelsPerInch>96</o:PixelsPerInch>\n      </o:OfficeDocumentSettings>\n    </xml>\n  </noscript>\n  <![endif]-->\n  <link rel=\"preconnect\" href=\"https://fonts.googleapis.com\" />\n  <link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin />\n  <link href=\"https://fonts.googleapis.com/css2?family=EB+Garamond:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap\" rel=\"stylesheet\" />\n  <style>\n    :root {\n      color-scheme: light dark;\n      supported-color-schemes: light dark;\n    }\n    html, body {\n      margin: 0 !important;\n      padding: 0 !important;\n      width: 100% !important;\n      height: 100% !important;\n      background-color: #f3f0ea;\n      -webkit-text-size-adjust: 100%;\n      -ms-text-size-adjust: 100%;\n    }\n    table, td {\n      mso-table-lspace: 0pt;\n      mso-table-rspace: 0pt;\n    }\n    a[x-apple-data-detectors],\n    u + #body a,\n    #MessageViewBody a {\n      color: inherit !important;\n      text-decoration: none !important;\n    }\n    .cta-link:hover {\n      background-color: #662525 !important;\n    }\n    @media only screen and (max-width: 620px) {\n      .email-shell {\n        padding: 20px 12px 28px 12px !important;\n      }\n      .folio-card-pad {\n        padding: 24px 20px 24px 20px !important;\n      }\n      .folio-heading {\n        font-size: 26px !important;\n        line-height: 1.2 !important;\n      }\n      .cta-cell {\n        width: 100% !important;\n        display: block !important;\n      }\n      .cta-link {\n        display: block !important;\n        text-align: center !important;\n      }\n    }\n    @media (prefers-color-scheme: dark) {\n      html, body, .email-bg {\n        background-color: #141210 !important;\n        color: #f2ede4 !important;\n      }\n      .folio-card {\n        background-color: #1d1a17 !important;\n        border-color: #352f29 !important;\n      }\n      .seal-frame {\n        background-color: #1d1a17 !important;\n        border-color: #352f29 !important;\n      }\n      .folio-leaf, .folio-line {\n        border-color: #c7864d !important;\n      }\n      .folio-dot {\n        background-color: #cc6a5c !important;\n      }\n      .ink-primary, .ink-strong, .folio-heading {\n        color: #f2ede4 !important;\n      }\n      .ink-muted {\n        color: #aba296 !important;\n      }\n      .hairline-rule {\n        border-top-color: #2c2722 !important;\n      }\n      .slip-box {\n        background-color: #24201c !important;\n        border-color: #352f29 !important;\n      }\n      .cta-cell, .cta-link {\n        background-color: #c7864d !important;\n        border-color: #c7864d !important;\n        color: #141210 !important;\n      }\n      .cta-link:hover {\n        background-color: #d6945b !important;\n      }\n      .url-text {\n        color: #c7864d !important;\n      }\n    }\n    [data-ogsc] .email-bg {\n      background-color: #141210 !important;\n    }\n    [data-ogsc] .folio-card {\n      background-color: #1d1a17 !important;\n      border-color: #352f29 !important;\n    }\n    [data-ogsc] .ink-primary, [data-ogsc] .ink-strong, [data-ogsc] .folio-heading {\n      color: #f2ede4 !important;\n    }\n    [data-ogsc] .ink-muted {\n      color: #aba296 !important;\n    }\n    [data-ogsc] .slip-box {\n      background-color: #24201c !important;\n      border-color: #352f29 !important;\n    }\n    [data-ogsc] .cta-cell, [data-ogsc] .cta-link {\n      background-color: #c7864d !important;\n      color: #141210 !important;\n    }\n  </style>\n</head>\n<body id=\"body\" class=\"email-bg\" style=\"margin: 0; padding: 0; background-color: #f3f0ea; color: #1c1917; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;\">\n  <!-- Preheader -->\n  <div style=\"display: none; font-size: 1px; color: #f3f0ea; line-height: 1px; max-height: 0px; max-width: 0px; opacity: 0; overflow: hidden; mso-hide: all;\">\n    Confirm updating the email address associated with your Noesis account.&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;\n  </div>\n\n  <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" class=\"email-bg\" bgcolor=\"#f3f0ea\" style=\"background-color: #f3f0ea; width: 100%;\">\n    <tr>\n      <td align=\"center\" class=\"email-shell\" style=\"padding: 36px 16px 40px 16px;\">\n        <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"max-width: 560px; width: 100%; margin: 0 auto;\">\n          <!-- Masthead -->\n          <tr>\n            <td style=\"padding: 0 4px 18px 4px;\">\n              <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n                <tr>\n                  <td style=\"vertical-align: middle; width: 48px;\">\n                    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"border-collapse: separate;\">\n  <tr>\n    <td class=\"seal-frame\" bgcolor=\"#fcfbf8\" style=\"width: 38px; height: 38px; border: 1px solid #d6d0c6; border-radius: 8px; background-color: #fcfbf8; text-align: center; vertical-align: middle; padding: 7px;\">\n      <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" align=\"center\" style=\"border-collapse: collapse; margin: 0 auto;\">\n        <tr>\n          <td class=\"folio-leaf\" style=\"width: 10px; height: 15px; border: 1.5px solid #7a2e2e; border-right-width: 1px; border-radius: 2px 0 0 2px; padding: 3px 2px 2px 2px; vertical-align: top;\">\n            <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n              <tr><td class=\"folio-line\" style=\"height: 1px; border-bottom: 1.5px solid #7a2e2e; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr><td style=\"height: 3px; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr><td class=\"folio-line\" style=\"height: 1px; border-bottom: 1.5px solid #7a2e2e; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n            </table>\n          </td>\n          <td class=\"folio-leaf\" style=\"width: 10px; height: 15px; border: 1.5px solid #7a2e2e; border-left-width: 1px; border-radius: 0 2px 2px 0; padding: 3px 2px 2px 2px; vertical-align: top;\">\n            <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n              <tr><td class=\"folio-line\" style=\"height: 1px; border-bottom: 1.5px solid #7a2e2e; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr><td style=\"height: 3px; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr><td class=\"folio-line\" style=\"height: 1px; border-bottom: 1.5px solid #7a2e2e; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr><td style=\"height: 2px; font-size: 0; line-height: 0;\">&nbsp;</td></tr>\n              <tr>\n                <td align=\"right\" style=\"font-size: 0; line-height: 0;\">\n                  <span class=\"folio-dot\" style=\"display: inline-block; width: 4px; height: 4px; border-radius: 9999px; background-color: #913b3b; font-size: 0; line-height: 0;\">&nbsp;</span>\n                </td>\n              </tr>\n            </table>\n          </td>\n        </tr>\n      </table>\n    </td>\n  </tr>\n</table>\n                  </td>\n                  <td style=\"vertical-align: middle; padding-left: 10px;\">\n                    <span class=\"ink-primary\" style=\"font-family: 'EB Garamond', Georgia, 'Times New Roman', serif; font-size: 22px; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; color: #1c1917; display: inline-block; vertical-align: baseline;\">\n                      Noesis\n                    </span>\n                    <span class=\"ink-muted\" style=\"font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 400; line-height: 1.3; color: #5e5852; display: inline-block; padding-left: 8px; vertical-align: baseline;\">\n                      Knowledge, understood.\n                    </span>\n                  </td>\n                </tr>\n              </table>\n            </td>\n          </tr>\n\n          <!-- Warm Cream Folio Sheet -->\n          <tr>\n            <td class=\"folio-card folio-card-pad\" bgcolor=\"#fcfbf8\" style=\"background-color: #fcfbf8; border: 1px solid #d6d0c6; border-radius: 12px; padding: 34px 36px 30px 36px; box-shadow: 0 4px 6px -1px rgba(48, 38, 29, 0.06), 0 2px 4px -1px rgba(48, 38, 29, 0.03);\">\n              <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n                <!-- Heading -->\n                <tr>\n                  <td style=\"padding: 0 0 12px 0;\">\n                    <h1 class=\"folio-heading\" style=\"margin: 0; font-family: 'EB Garamond', Georgia, 'Times New Roman', serif; font-size: 29px; font-weight: 600; line-height: 1.18; letter-spacing: -0.025em; color: #1c1917;\">\n                      Confirm your new email\n                    </h1>\n                  </td>\n                </tr>\n\n                <!-- Lead Copy -->\n                <tr>\n                  <td class=\"ink-muted\" style=\"padding: 0 0 24px 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 15px; font-weight: 400; line-height: 1.65; color: #5e5852;\">\n                    Confirm updating the email address on your Noesis account from <strong class=\"ink-strong\" style=\"color: #1c1917; font-weight: 600;\">{{ .Email }}</strong> to <strong class=\"ink-strong\" style=\"color: #1c1917; font-weight: 600;\">{{ .NewEmail }}</strong>.\n                  </td>\n                </tr>\n\n                <!-- Primary Action Button -->\n                <tr>\n                  <td style=\"padding: 0 0 26px 0;\">\n                    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n                      <tr>\n                        <td class=\"cta-cell\" align=\"center\" bgcolor=\"#7a2e2e\" style=\"background-color: #7a2e2e; border: 1px solid #7a2e2e; border-radius: 6px;\">\n                          <a href=\"{{ .ConfirmationURL }}\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"cta-link\" style=\"display: inline-block; padding: 11px 22px; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 14px; font-weight: 500; line-height: 1.35; color: #fcfbf8; text-decoration: none; border-radius: 6px;\">\n                            Confirm email change\n                          </a>\n                        </td>\n                      </tr>\n                    </table>\n                  </td>\n                </tr>\n\n                <!-- Fallback Link Slip -->\n                <tr>\n                  <td class=\"slip-box\" bgcolor=\"#f3efe9\" style=\"background-color: #f3efe9; border: 1px solid #d6d0c6; border-radius: 8px; padding: 14px 16px;\">\n                    <p class=\"ink-muted\" style=\"margin: 0 0 6px 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 500; line-height: 1.4; color: #5e5852;\">\n                      Or paste this confirmation link into your browser\n                    </p>\n                    <p style=\"margin: 0; font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.5; word-break: break-all; overflow-wrap: anywhere;\">\n                      <a href=\"{{ .ConfirmationURL }}\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"url-text\" style=\"color: #7a2e2e; text-decoration: underline;\">{{ .ConfirmationURL }}</a>\n                    </p>\n                  </td>\n                </tr>\n\n                <!-- Divider & Reassurance -->\n                <tr>\n                  <td style=\"padding: 24px 0 0 0;\">\n                    <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n                      <tr>\n                        <td class=\"hairline-rule\" style=\"border-top: 1px solid #e0dad0; padding-top: 18px;\">\n                          <p class=\"ink-muted\" style=\"margin: 0 0 8px 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 13px; line-height: 1.6; color: #5e5852;\">\n                            Your existing notebooks, notes, and saved AI settings stay intact after the update.\n                          </p>\n                          <p class=\"ink-muted\" style=\"margin: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; line-height: 1.55; color: #5e5852;\">\n                            If you didn’t request this email change, ignore this message and review your account settings.\n                          </p>\n                        </td>\n                      </tr>\n                    </table>\n                  </td>\n                </tr>\n              </table>\n            </td>\n          </tr>\n\n          <!-- Archival Footer -->\n          <tr>\n            <td style=\"padding: 18px 4px 0 4px;\">\n              <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n                <tr>\n                  <td class=\"ink-muted\" style=\"font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; line-height: 1.5; color: #5e5852;\">\n                    Noesis · Private notebooks &amp; grounded synthesis\n                  </td>\n                  <td align=\"right\" class=\"ink-muted\" style=\"font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; line-height: 1.5; color: #5e5852; white-space: nowrap; padding-left: 12px;\">\n                    <a href=\"{{ .SiteURL }}\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"ink-muted\" style=\"color: #5e5852; text-decoration: underline; white-space: nowrap;\">Open Noesis</a>\n                  </td>\n                </tr>\n              </table>\n            </td>\n          </tr>\n        </table>\n      </td>\n    </tr>\n  </table>\n</body>\n</html>\n"}];
+    const LIGHT_TOKENS = {"canvas":"#f3f0ea","card":"#fcfbf8","slip":"#f3efe9","ink":"#1c1917","muted":"#5e5852","border":"#d6d0c6","innerRule":"#e0dad0","primary":"#7a2e2e","primaryText":"#fcfbf8","accent":"#913b3b"};
+    const DARK_TOKENS = {"canvas":"#141210","card":"#1d1a17","slip":"#24201c","ink":"#f2ede4","muted":"#aba296","border":"#352f29","innerRule":"#2c2722","primary":"#c7864d","primaryText":"#141210","accent":"#cc6a5c"};
+    let activeId = TEMPLATES[0].id;
+    let activeViewport = 'desktop';
+    let activeTheme = 'light';
+    let sourceOpen = false;
+
+    const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+    const viewportBtns = Array.from(document.querySelectorAll('[data-viewport]'));
+    const themeBtns = Array.from(document.querySelectorAll('[data-theme]'));
+    const deviceFrame = document.getElementById('device-frame');
+    const iframe = document.getElementById('preview-iframe');
+    const metaName = document.getElementById('meta-name');
+    const metaSubject = document.getElementById('meta-subject');
+    const metaTrigger = document.getElementById('meta-trigger');
+    const inboxSubject = document.getElementById('inbox-subject');
+    const sourcePanel = document.getElementById('source-panel');
+    const sourceFilename = document.getElementById('source-filename');
+    const sourceCode = document.getElementById('source-code');
+    const btnCopyHtml = document.getElementById('btn-copy-html');
+    const btnCopySubject = document.getElementById('btn-copy-subject');
+    const btnToggleSource = document.getElementById('btn-toggle-source');
+
+    function buildThemeOverride(palette) {
+      return `<style>
+        html, body, .email-bg { background-color: ${palette.canvas} !important; color: ${palette.ink} !important; }
+        .folio-card { background-color: ${palette.card} !important; border-color: ${palette.border} !important; }
+        .seal-frame { background-color: ${palette.card} !important; border-color: ${palette.border} !important; }
+        .folio-leaf, .folio-line { border-color: ${palette.primary} !important; }
+        .folio-dot { background-color: ${palette.accent} !important; }
+        .ink-primary, .ink-strong, .folio-heading { color: ${palette.ink} !important; }
+        .ink-muted { color: ${palette.muted} !important; }
+        .hairline-rule { border-top-color: ${palette.innerRule} !important; }
+        .slip-box { background-color: ${palette.slip} !important; border-color: ${palette.border} !important; }
+        .cta-cell, .cta-link { background-color: ${palette.primary} !important; border-color: ${palette.primary} !important; color: ${palette.primaryText} !important; }
+        .url-text { color: ${palette.primary} !important; }
+      </style>`;
+    }
+
+    function hydrateSampleHtml(item) {
+      let out = item.html;
+      for (const [token, val] of Object.entries(item.sampleData)) {
+        out = out.split(token).join(val);
+      }
+      const palette = activeTheme === 'dark' ? DARK_TOKENS : LIGHT_TOKENS;
+      out = out.replace('content="light dark"', `content="${activeTheme}"`);
+      out = out.replace('</head>', buildThemeOverride(palette) + '</head>');
+      return out;
+    }
+
+    function syncIframeHeight() {
+      try {
+        const doc = iframe.contentDocument || iframe.contentWindow?.document;
+        if (!doc || !doc.body) return;
+        iframe.style.height = '1px';
+        const nextHeight = Math.max(520, doc.documentElement.scrollHeight);
+        iframe.style.height = nextHeight + 'px';
+      } catch {
+        iframe.style.height = '680px';
+      }
+    }
+
+    iframe.addEventListener('load', syncIframeHeight);
+    window.addEventListener('resize', syncIframeHeight);
+
+    function render() {
+      const item = TEMPLATES.find((t) => t.id === activeId) || TEMPLATES[0];
+      tabs.forEach((btn) => {
+        const selected = btn.dataset.template === item.id;
+        btn.setAttribute('aria-selected', selected ? 'true' : 'false');
+        btn.setAttribute('tabindex', selected ? '0' : '-1');
+      });
+      viewportBtns.forEach((btn) => {
+        btn.setAttribute('aria-pressed', btn.dataset.viewport === activeViewport ? 'true' : 'false');
+      });
+      themeBtns.forEach((btn) => {
+        btn.setAttribute('aria-pressed', btn.dataset.theme === activeTheme ? 'true' : 'false');
+      });
+
+      deviceFrame.classList.toggle('mobile', activeViewport === 'mobile');
+      metaName.textContent = item.supabaseName;
+      metaSubject.textContent = item.subject;
+      metaTrigger.textContent = item.triggerNote;
+      inboxSubject.textContent = item.subject;
+      sourceFilename.textContent = 'email-templates/' + item.filename;
+      sourceCode.textContent = item.html;
+      iframe.srcdoc = hydrateSampleHtml(item);
+    }
+
+    tabs.forEach((btn, idx) => {
+      btn.addEventListener('click', () => {
+        activeId = btn.dataset.template;
+        render();
+      });
+      btn.addEventListener('keydown', (e) => {
+        let next = -1;
+        if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
+        else if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = tabs.length - 1;
+        if (next >= 0) {
+          e.preventDefault();
+          activeId = tabs[next].dataset.template;
+          render();
+          tabs[next].focus();
+        }
+      });
+    });
+
+    viewportBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeViewport = btn.dataset.viewport;
+        render();
+        setTimeout(syncIframeHeight, 240);
+      });
+    });
+
+    themeBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeTheme = btn.dataset.theme;
+        render();
+      });
+    });
+
+    btnToggleSource.addEventListener('click', () => {
+      sourceOpen = !sourceOpen;
+      sourcePanel.hidden = !sourceOpen;
+      btnToggleSource.setAttribute('aria-expanded', sourceOpen ? 'true' : 'false');
+      btnToggleSource.textContent = sourceOpen ? 'Hide Source HTML' : 'View Source HTML';
+    });
+
+    async function copyText(text, btn, idleLabel) {
+      try {
+        await navigator.clipboard.writeText(text);
+        btn.textContent = 'Copied!';
+        setTimeout(() => { btn.textContent = idleLabel; }, 1600);
+      } catch {
+        btn.textContent = 'Select & copy source';
+        if (!sourceOpen) {
+          sourceOpen = true;
+          sourcePanel.hidden = false;
+        }
+        setTimeout(() => { btn.textContent = idleLabel; }, 2000);
+      }
+    }
+
+    btnCopyHtml.addEventListener('click', () => {
+      const item = TEMPLATES.find((t) => t.id === activeId) || TEMPLATES[0];
+      copyText(item.html, btnCopyHtml, 'Copy Supabase HTML');
+    });
+
+    btnCopySubject.addEventListener('click', () => {
+      const item = TEMPLATES.find((t) => t.id === activeId) || TEMPLATES[0];
+      copyText(item.subject, btnCopySubject, 'Copy Subject');
+    });
+
+    render();
+  </script>
+</body>
+</html>

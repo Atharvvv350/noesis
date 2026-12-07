@@ -335,7 +335,8 @@ export const RunAiActionBody = zod.object({
 
 export const RunAiActionResponse = zod.object({
   "result": zod.string(),
-  "provider": zod.string()
+  "provider": zod.string(),
+  "model": zod.string().optional()
 })
 
 

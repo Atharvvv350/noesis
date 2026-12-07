@@ -11,10 +11,12 @@ import { Textarea } from '@/components/ui/textarea';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { toast } from 'sonner';
 import {
+  AlertCircle,
   BookOpen,
   BookOpenText,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   Cpu,
   ExternalLink,
@@ -65,6 +67,7 @@ interface AiCopilotPanelProps {
   messages: ChatMessage[];
   chatInput: string;
   isSending: boolean;
+  cooldownSeconds?: number;
   hasSelectedNote: boolean;
   isMobileSheet?: boolean;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
@@ -79,6 +82,15 @@ interface AiCopilotPanelProps {
   onSelectCitationNote: (noteId: string) => void;
   onCancelWebLlmDownload?: () => void;
 }
+
+const CHAT_ERROR_TITLES: Record<ChatErrorKind, string> = {
+  rate_limit: 'AI quota or rate limit reached',
+  byok: 'AI provider key needed',
+  network: 'Connection interrupted',
+  auth: 'Session expired',
+  timeout: 'AI response timed out',
+  server: 'AI service unavailable',
+};
 
 const NOTEBOOK_PROMPTS = [
   'Summarize the key ideas in this notebook.',
@@ -100,6 +112,7 @@ export const AiCopilotPanel = memo(function AiCopilotPanel({
   messages,
   chatInput,
   isSending,
+  cooldownSeconds = 0,
   hasSelectedNote,
   isMobileSheet = false,
   inputRef,
@@ -116,6 +129,7 @@ export const AiCopilotPanel = memo(function AiCopilotPanel({
 }: AiCopilotPanelProps) {
   const webChatSupported = webChatCapability?.supported ?? true;
   const effectiveMode: ChatMode = webChatSupported ? mode : 'notebook';
+  const isCoolingDown = cooldownSeconds > 0;
   const webDisabledHintId = useId();
   const quickPrompts = effectiveMode === 'notebook' ? NOTEBOOK_PROMPTS : WEB_PROMPTS;
   const isFreshThread = messages.length <= 1;
@@ -406,7 +420,7 @@ export const AiCopilotPanel = memo(function AiCopilotPanel({
                   variant="outline"
                   size="sm"
                   className="h-auto justify-start py-2 px-3 text-xs text-left whitespace-normal bg-background/80"
-                  disabled={isSending}
+                  disabled={isSending || isCoolingDown}
                   onClick={() => onSendMessage(prompt)}
                 >
                   <Sparkles className="mr-2 h-3 w-3 shrink-0 text-primary" aria-hidden="true" />
@@ -451,13 +465,34 @@ export const AiCopilotPanel = memo(function AiCopilotPanel({
                     message.role === 'user'
                       ? 'border-primary/20 bg-primary text-primary-foreground whitespace-pre-wrap'
                       : message.isError
-                        ? 'border-destructive/40 bg-destructive/10 text-destructive'
+                        ? 'border-destructive/35 bg-destructive/[0.07] text-foreground'
                         : 'border-border bg-background'
                   }`}
                 >
-                  {message.role === 'assistant' && message.mode && !message.isError && index > 0 && (
-                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+                  {message.isError && (
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs font-semibold text-destructive">
                       <span className="inline-flex items-center gap-1.5">
+                        <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          {message.errorKind
+                            ? CHAT_ERROR_TITLES[message.errorKind]
+                            : 'Request could not be completed'}
+                        </span>
+                      </span>
+                      {providerLabel && (
+                        <span
+                          className="ml-auto min-w-0 max-w-full truncate text-[11px] font-normal text-muted-foreground tabular-nums"
+                          title={`Attempted via ${providerLabel}`}
+                        >
+                          via {providerLabel}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {message.role === 'assistant' && message.mode && !message.isError && index > 0 && (
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs font-medium text-muted-foreground">
+                      <span className="inline-flex items-center gap-1.5 shrink-0">
                         {message.mode === 'notebook' ? (
                           <>
                             <BookOpen className="h-3 w-3 text-primary" aria-hidden="true" />
@@ -471,7 +506,10 @@ export const AiCopilotPanel = memo(function AiCopilotPanel({
                         )}
                       </span>
                       {providerLabel && (
-                        <span className="ml-auto text-[11px] font-normal text-muted-foreground/85 tabular-nums">
+                        <span
+                          className="ml-auto min-w-0 max-w-full truncate text-[11px] font-normal text-muted-foreground tabular-nums"
+                          title={`Generated via ${providerLabel}`}
+                        >
                           via {providerLabel}
                         </span>
                       )}
@@ -506,11 +544,12 @@ export const AiCopilotPanel = memo(function AiCopilotPanel({
                       {message.retryPrompt && (
                         <button
                           type="button"
+                          disabled={isSending || isCoolingDown}
                           onClick={() => onSendMessage(message.retryPrompt!)}
-                          className="inline-flex min-h-7 items-center gap-1 rounded px-1.5 font-medium underline hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="inline-flex min-h-7 items-center gap-1 rounded px-1.5 font-medium underline hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                          Retry
+                          {isCoolingDown ? `Retry (${cooldownSeconds}s)` : 'Retry'}
                         </button>
                       )}
                       {(message.errorKind === 'byok' ||
@@ -613,7 +652,7 @@ export const AiCopilotPanel = memo(function AiCopilotPanel({
                           key={`${citation.note_id}-${cIdx}`}
                           type="button"
                           onClick={() => onSelectCitationNote(citation.note_id)}
-                          className="inline-flex min-h-10 lg:min-h-8 items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1 text-xs text-muted-foreground transition-colors hover:border-primary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="inline-flex min-h-10 lg:min-h-8 items-center gap-1.5 rounded-full border border-primary/25 bg-primary/[0.07] px-3 py-1 text-xs font-medium text-primary transition-colors hover:border-primary hover:bg-primary/[0.13] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <CheckCircle2 className="h-3 w-3 text-primary shrink-0" aria-hidden="true" />
                           <span className="truncate max-w-[180px]">{citation.title}</span>
@@ -649,9 +688,35 @@ export const AiCopilotPanel = memo(function AiCopilotPanel({
         className="border-t border-sidebar-border p-3"
         onSubmit={(event) => {
           event.preventDefault();
-          onSendMessage(chatInput);
+          if (!isCoolingDown) {
+            onSendMessage(chatInput);
+          }
         }}
       >
+        {isCoolingDown && !isSending && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/70 px-3 py-1.5 text-xs text-foreground"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Clock className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
+              <span>
+                Cooldown active — wait{' '}
+                <span className="font-semibold tabular-nums">{cooldownSeconds}s</span> to send
+              </span>
+            </span>
+            {aiEngine !== 'ollama' && (
+              <button
+                type="button"
+                onClick={() => onAiEngineChange('ollama')}
+                className="font-medium text-primary underline hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+              >
+                Use Ollama now
+              </button>
+            )}
+          </div>
+        )}
         <div className="flex items-end gap-2">
           <Textarea
             ref={inputRef}
@@ -661,13 +726,17 @@ export const AiCopilotPanel = memo(function AiCopilotPanel({
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault();
-                if (!isSending && chatInput.trim()) {
+                if (!isSending && !isCoolingDown && chatInput.trim()) {
                   onSendMessage(chatInput);
                 }
               }
             }}
             aria-label="Ask AI"
-            placeholder="Ask AI"
+            placeholder={
+              isCoolingDown
+                ? `Cooldown active — wait ${cooldownSeconds}s or switch engine`
+                : 'Ask AI'
+            }
             disabled={isSending}
             className="min-h-[42px] max-h-32 [field-sizing:content] resize-none overflow-y-auto bg-background text-base md:text-sm py-2.5 leading-5"
           />
@@ -685,12 +754,20 @@ export const AiCopilotPanel = memo(function AiCopilotPanel({
           ) : (
             <Button
               type="submit"
-              disabled={!chatInput.trim()}
-              aria-label="Send message"
-              title="Send message"
+              disabled={isCoolingDown || !chatInput.trim()}
+              aria-label={
+                isCoolingDown
+                  ? `Cooldown active: wait ${cooldownSeconds} seconds before sending`
+                  : 'Send message'
+              }
+              title={isCoolingDown ? `Wait ${cooldownSeconds}s before sending` : 'Send message'}
               className="h-[42px] w-[42px] shrink-0 p-0"
             >
-              <Send className="h-4 w-4" aria-hidden="true" />
+              {isCoolingDown ? (
+                <span className="text-xs font-semibold tabular-nums">{cooldownSeconds}s</span>
+              ) : (
+                <Send className="h-4 w-4" aria-hidden="true" />
+              )}
             </Button>
           )}
         </div>

@@ -2,20 +2,61 @@ import { Router } from "express";
 import OpenAI from "openai";
 import { requireAuth, type AuthenticatedRequest } from "../middlewares/auth.js";
 import { getDb } from "../lib/supabase.js";
-import { encrypt, decrypt } from "../lib/encrypt.js";
+import { encrypt, decryptWithMetadata } from "../lib/encrypt.js";
 import { getOllamaStatus } from "../lib/ai-service.js";
 
 const router = Router();
 const VALID_AI_PROVIDERS = ["auto", "gemini", "openai", "claude", "ollama", "webllm"] as const;
 
-function formatProfileResponse(data: Record<string, any>) {
+function inspectStoredKeyStatus(
+  ciphertext: unknown,
+): { decryptError: boolean; migratedCiphertext?: string } {
+  if (typeof ciphertext !== "string" || !ciphertext) {
+    return { decryptError: false };
+  }
+  try {
+    const { plaintext, usedFallbackSecret } = decryptWithMetadata(ciphertext);
+    if (!plaintext.trim()) {
+      return { decryptError: true };
+    }
+    return {
+      decryptError: false,
+      ...(usedFallbackSecret ? { migratedCiphertext: encrypt(plaintext.trim()) } : {}),
+    };
+  } catch {
+    return { decryptError: true };
+  }
+}
+
+function formatProfileResponse(
+  data: Record<string, any>,
+  db?: ReturnType<typeof getDb>,
+  userId?: string,
+) {
   const pref = data.preferred_ai_provider;
+  const geminiStatus = inspectStoredKeyStatus(data.byok_gemini_key);
+  const openaiStatus = inspectStoredKeyStatus(data.byok_openai_key);
+  const claudeStatus = inspectStoredKeyStatus(data.byok_claude_key);
+
+  if (db && userId) {
+    const migrated: Record<string, string> = {};
+    if (geminiStatus.migratedCiphertext) migrated.byok_gemini_key = geminiStatus.migratedCiphertext;
+    if (openaiStatus.migratedCiphertext) migrated.byok_openai_key = openaiStatus.migratedCiphertext;
+    if (claudeStatus.migratedCiphertext) migrated.byok_claude_key = claudeStatus.migratedCiphertext;
+    if (Object.keys(migrated).length > 0) {
+      void db.from("profiles").update(migrated).eq("id", userId);
+    }
+  }
+
   return {
     id: data.id,
     email: data.email,
     has_byok_gemini: !!data.byok_gemini_key,
     has_byok_openai: !!data.byok_openai_key,
     has_byok_claude: !!data.byok_claude_key,
+    byok_gemini_decrypt_error: geminiStatus.decryptError,
+    byok_openai_decrypt_error: openaiStatus.decryptError,
+    byok_claude_decrypt_error: claudeStatus.decryptError,
     preferred_ai_provider: VALID_AI_PROVIDERS.includes(pref) ? pref : "auto",
     created_at: data.created_at,
   };
@@ -66,7 +107,7 @@ router.get("/me", requireAuth, async (req, res) => {
       return;
     }
 
-    res.json(formatProfileResponse(data));
+    res.json(formatProfileResponse(data, db, userId));
   } catch {
     res.status(500).json({ error: "Failed to fetch profile" });
   }
@@ -157,7 +198,7 @@ router.patch("/me", requireAuth, async (req, res) => {
       return;
     }
 
-    res.json(formatProfileResponse(data));
+    res.json(formatProfileResponse(data, db, userId));
   } catch {
     res.status(500).json({ error: "Failed to update profile" });
   }
@@ -182,8 +223,9 @@ router.post("/me/verify-key", requireAuth, async (req, res) => {
   if (provider === "ollama") {
     const status = await getOllamaStatus(apiKey ?? key);
     if (!status.available) {
-      res.status(400).json({
+      res.status(503).json({
         valid: false,
+        code: "SERVICE_UNAVAILABLE",
         error: status.error || `Could not reach Ollama at ${status.baseUrl}`,
         models: [],
       });
@@ -194,7 +236,7 @@ router.post("/me/verify-key", requireAuth, async (req, res) => {
   }
 
   if (!["gemini", "openai", "claude"].includes(provider)) {
-    res.status(400).json({ valid: false, error: "Invalid provider" });
+    res.status(400).json({ valid: false, code: "INVALID_PROVIDER", error: "Invalid provider" });
     return;
   }
 
@@ -214,16 +256,67 @@ router.post("/me/verify-key", requireAuth, async (req, res) => {
 
     const encryptedVal = (data as Record<string, string | null> | null)?.[col];
     if (error || !encryptedVal) {
-      res.status(400).json({ valid: false, error: `No saved ${provider} key found` });
+      res.status(400).json({
+        valid: false,
+        code: "MISSING_PROVIDER_KEY",
+        error: `No saved ${provider} key found`,
+      });
       return;
     }
     try {
-      resolvedKey = decrypt(encryptedVal);
+      const decrypted = decryptWithMetadata(encryptedVal);
+      resolvedKey = decrypted.plaintext.trim();
+      if (decrypted.usedFallbackSecret && resolvedKey) {
+        void getDb(authReq)
+          .from("profiles")
+          .update({ [col]: encrypt(resolvedKey) })
+          .eq("id", authReq.userId);
+      }
     } catch {
-      res.status(400).json({ valid: false, error: "Could not decrypt stored key" });
+      res.status(400).json({
+        valid: false,
+        code: "KEY_DECRYPT_ERROR",
+        error: `Saved ${provider} key could not be decrypted. Paste your key below and click Save (no need to remove it first).`,
+      });
       return;
     }
   }
+
+  const mapVerifyFailure = (
+    rawStatus: number | undefined,
+    rawMessage: string,
+  ): { status: number; code: string; error: string } => {
+    const lower = rawMessage.toLowerCase();
+    if (
+      rawStatus === 401 ||
+      lower.includes("api_key_invalid") ||
+      lower.includes("api key not valid") ||
+      lower.includes("invalid_api_key") ||
+      lower.includes("incorrect api key") ||
+      lower.includes("authentication_error")
+    ) {
+      return { status: 401, code: "INVALID_API_KEY", error: rawMessage };
+    }
+    if (
+      rawStatus === 429 ||
+      lower.includes("rate limit") ||
+      lower.includes("rate_limit") ||
+      lower.includes("quota") ||
+      lower.includes("resource_exhausted")
+    ) {
+      return { status: 429, code: "RATE_LIMIT_EXCEEDED", error: rawMessage };
+    }
+    if (rawStatus === 403 || lower.includes("permission")) {
+      return { status: 403, code: "PERMISSION_DENIED", error: rawMessage };
+    }
+    if (rawStatus === 503 || lower.includes("unavailable")) {
+      return { status: 503, code: "SERVICE_UNAVAILABLE", error: rawMessage };
+    }
+    if (rawStatus && rawStatus >= 500) {
+      return { status: 502, code: "UPSTREAM_ERROR", error: rawMessage };
+    }
+    return { status: rawStatus && rawStatus >= 400 && rawStatus < 500 ? rawStatus : 401, code: "INVALID_API_KEY", error: rawMessage };
+  };
 
   try {
     if (provider === "gemini") {
@@ -232,9 +325,14 @@ router.post("/me/verify-key", requireAuth, async (req, res) => {
       );
       if (!resp.ok) {
         const errPayload = (await resp.json().catch(() => null)) as any;
-        res.status(400).json({
+        const mapped = mapVerifyFailure(
+          resp.status,
+          errPayload?.error?.message || "Invalid Gemini API key",
+        );
+        res.status(mapped.status).json({
           valid: false,
-          error: errPayload?.error?.message || "Invalid Gemini API key",
+          code: mapped.code,
+          error: mapped.error,
         });
         return;
       }
@@ -252,19 +350,29 @@ router.post("/me/verify-key", requireAuth, async (req, res) => {
       });
       if (!resp.ok) {
         const errPayload = (await resp.json().catch(() => null)) as any;
-        res.status(400).json({
+        const mapped = mapVerifyFailure(
+          resp.status,
+          errPayload?.error?.message || "Invalid Claude API key",
+        );
+        res.status(mapped.status).json({
           valid: false,
-          error: errPayload?.error?.message || "Invalid Claude API key",
+          code: mapped.code,
+          error: mapped.error,
         });
         return;
       }
       res.json({ valid: true });
     } else {
-      res.status(400).json({ valid: false, error: "Invalid provider" });
+      res.status(400).json({ valid: false, code: "INVALID_PROVIDER", error: "Invalid provider" });
     }
   } catch (err: unknown) {
+    const sdkStatus =
+      typeof (err as { status?: unknown })?.status === "number"
+        ? (err as { status: number }).status
+        : undefined;
     const msg = err instanceof Error ? err.message : "Key verification failed";
-    res.status(400).json({ valid: false, error: msg });
+    const mapped = mapVerifyFailure(sdkStatus, msg);
+    res.status(mapped.status).json({ valid: false, code: mapped.code, error: mapped.error });
   }
 });
 

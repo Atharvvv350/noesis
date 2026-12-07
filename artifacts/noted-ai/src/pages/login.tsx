@@ -4,7 +4,6 @@ import { supabase } from '@/lib/supabase';
 import { getErrorMessage } from '@/lib/resilience';
 import { applyThemePreference, getThemePreference } from '@/lib/preferences';
 import { SpecimenDesk } from '@/components/landing/specimen-desk';
-import { DeskWallpaper } from '@/components/landing/desk-wallpaper';
 import { NoesisMark, handleTabKeyDown } from '@/components/landing/landing-primitives';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,13 +13,14 @@ import { toast } from 'sonner';
 import {
   Mail,
   ArrowLeft,
-  ArrowDown,
   AlertCircle,
   CheckCircle2,
   Eye,
   EyeOff,
   KeyRound,
   Lock,
+  Sparkles,
+  BookOpen,
   Moon,
   Sun,
 } from 'lucide-react';
@@ -124,6 +124,8 @@ export default function Login() {
   const stepRef = useRef<AuthStep>(step);
   stepRef.current = step;
   const didStepChangeRef = useRef(false);
+  const [authTurnPhase, setAuthTurnPhase] = useState<'idle' | 'out' | 'in'>('idle');
+  const authTurnTimersRef = useRef<number[]>([]);
 
   const [authError, setAuthError] = useState<string | null>(null);
   const [googleError, setGoogleError] = useState<string | null>(null);
@@ -247,6 +249,34 @@ export default function Login() {
     setIsDark(next === 'dark');
   };
 
+  const clearAuthTurnTimers = () => {
+    authTurnTimersRef.current.forEach((id) => window.clearTimeout(id));
+    authTurnTimersRef.current = [];
+  };
+
+  useEffect(() => () => clearAuthTurnTimers(), []);
+
+  const runAuthForwardTurn = (commitState: () => void) => {
+    clearAuthTurnTimers();
+    const reduced =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
+    if (reduced) {
+      commitState();
+      return;
+    }
+    setAuthTurnPhase('out');
+    const outTimer = window.setTimeout(() => {
+      commitState();
+      setAuthTurnPhase('in');
+      const inTimer = window.setTimeout(() => {
+        setAuthTurnPhase('idle');
+      }, 310);
+      authTurnTimersRef.current.push(inTimer);
+    }, 150);
+    authTurnTimersRef.current.push(outTimer);
+  };
+
   const clearErrors = () => {
     setAuthError(null);
     setGoogleError(null);
@@ -257,20 +287,23 @@ export default function Login() {
   };
 
   const goToAuthStep = (nextStep: AuthStep) => {
-    clearErrors();
-    setVerifyNotice(null);
-    didStepChangeRef.current = true;
-    if (nextStep === 'auth') {
-      setNewPassword('');
-      setConfirmPassword('');
-      if (window.location.search.includes('mode=recovery') || window.location.hash.includes('type=recovery')) {
-        window.history.replaceState({}, '', '/login');
+    if (nextStep === step) return;
+    runAuthForwardTurn(() => {
+      clearErrors();
+      setVerifyNotice(null);
+      didStepChangeRef.current = true;
+      if (nextStep === 'auth') {
+        setNewPassword('');
+        setConfirmPassword('');
+        if (window.location.search.includes('mode=recovery') || window.location.hash.includes('type=recovery')) {
+          window.history.replaceState({}, '', '/login');
+        }
+      } else if (nextStep === 'forgot_password') {
+        setPassword('');
+        setResetSent(false);
       }
-    } else if (nextStep === 'forgot_password') {
-      setPassword('');
-      setResetSent(false);
-    }
-    setStep(nextStep);
+      setStep(nextStep);
+    });
   };
 
   const handleEmailAuth = async (e: React.FormEvent) => {
@@ -533,8 +566,12 @@ export default function Login() {
   };
 
   const switchAuthMode = (nextMode: AuthMode) => {
-    setIsSignUp(nextMode === 'signup');
-    clearErrors();
+    const nextIsSignUp = nextMode === 'signup';
+    if (nextIsSignUp === isSignUp) return;
+    runAuthForwardTurn(() => {
+      setIsSignUp(nextIsSignUp);
+      clearErrors();
+    });
   };
 
   const activeAuthMode: AuthMode = isSignUp ? 'signup' : 'signin';
@@ -545,18 +582,20 @@ export default function Login() {
 
   if (checkingSession) {
     return (
-      <div className="min-h-[100dvh] w-full flex flex-col bg-background text-foreground relative">
-        <DeskWallpaper />
+      <div className="landing-5c1 min-h-[100dvh] w-full flex flex-col bg-[var(--l-bg)] text-[var(--l-ink)]">
         <div
           role="status"
           aria-label="Checking session"
-          className="relative z-10 flex-1 flex flex-col items-center justify-center gap-3 p-6"
+          className="flex-1 flex flex-col items-center justify-center gap-3 p-6"
         >
-          <div className="w-10 h-10 rounded-lg border border-border bg-card flex items-center justify-center text-primary shadow-2xs">
+          <div
+            className="w-10 h-10 rounded-lg border border-[var(--l-border)] bg-[var(--l-card)] flex items-center justify-center shadow-2xs"
+            style={{ '--accent': 'var(--l-accent)', color: 'var(--l-ink)' } as React.CSSProperties}
+          >
             <NoesisMark className="w-5 h-5" />
           </div>
           <div
-            className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent"
+            className="h-5 w-5 animate-spin rounded-full border-2 border-[var(--l-accent)] border-t-transparent"
             aria-hidden="true"
           />
           <span className="sr-only">Checking session...</span>
@@ -565,346 +604,368 @@ export default function Login() {
     );
   }
 
+  const isAuthTurning = authTurnPhase !== 'idle';
+
   return (
-    <div className="min-h-[100dvh] w-full flex flex-col bg-background text-foreground">
-        <a
-          href="#main-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-xs focus:font-medium focus:text-foreground focus:border focus:border-border focus:shadow focus:outline-none focus:ring-2 focus:ring-ring"
-        >
-          Skip to main content
-        </a>
+    <div
+      className="landing-5c1 min-h-[100dvh] w-full flex flex-col bg-[var(--l-bg)] text-[var(--l-ink)]"
+      style={{ '--accent': 'var(--l-accent)' } as React.CSSProperties}
+    >
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-[var(--l-card)] focus:px-3 focus:py-2 focus:text-xs focus:font-medium focus:text-[var(--l-ink)] focus:border focus:border-[var(--l-border)] focus:shadow focus:outline-none focus:ring-2 focus:ring-[var(--l-accent)]"
+      >
+        Skip to main content
+      </a>
 
-        {/* Editorial masthead */}
-        <header className="h-14 shrink-0 border-b border-border/80 bg-card/95">
-          <div className="h-full max-w-7xl mx-auto px-4 sm:px-8 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-lg border border-border bg-card flex items-center justify-center text-primary shadow-2xs shrink-0">
-                <NoesisMark className="w-5 h-5" />
-              </div>
-              <div className="flex items-baseline gap-2.5 min-w-0">
-                <span className="font-serif text-xl sm:text-2xl font-bold tracking-tight text-foreground">
-                  Noesis
-                </span>
-                <span className="hidden sm:inline text-xs text-muted-foreground truncate">
-                  Knowledge, understood.
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3 sm:gap-4">
-              <span className="hidden lg:inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                <CheckCircle2 className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
-                Private notebooks · Encrypted keys · Local AI
-              </span>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                onClick={toggleTheme}
-                aria-label={isDark ? 'Switch to light paper theme' : 'Switch to dark charcoal theme'}
-                className="h-10 w-10 sm:h-9 sm:w-9 shrink-0"
-                data-testid="button-toggle-theme"
-              >
-                {isDark ? <Sun className="w-4 h-4" aria-hidden="true" /> : <Moon className="w-4 h-4" aria-hidden="true" />}
-              </Button>
-            </div>
+      {/* Editorial top bar */}
+      <header className="h-[58px] shrink-0 border-b border-[var(--l-border)] bg-[var(--l-card)]/70 backdrop-blur-sm">
+        <div className="h-full max-w-[1380px] mx-auto px-4 sm:px-8 lg:px-12 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <NoesisMark className="w-5 h-5 shrink-0 text-[var(--l-ink)]" />
+            <span className="font-serif text-[22px] sm:text-[23px] font-bold tracking-[-0.02em] text-[var(--l-ink)]">
+              Noesis
+            </span>
+            <span className="hidden sm:inline-block text-[12.5px] text-[var(--l-muted)] border-l border-[var(--l-border)] pl-3 ml-1 truncate">
+              Knowledge, understood.
+            </span>
           </div>
-        </header>
 
-        {/* Study-desk stage + archival footer over continuous desk wallpaper */}
-        <div className="relative flex-1 w-full flex flex-col">
-          <DeskWallpaper />
-          <main
-            id="main-content"
-            tabIndex={-1}
-            className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-4 sm:py-5 lg:py-6 flex flex-col justify-center focus:outline-none"
-          >
-            <div className="max-w-2xl mx-auto w-full lg:max-w-none lg:mx-0 flex flex-col lg:grid lg:grid-cols-[1.16fr_0.84fr] lg:content-center gap-5 lg:gap-x-8 lg:gap-y-4 items-stretch">
-              {/* Single semantic H1 thesis across desktop & mobile */}
-              <div className="lg:col-start-1 lg:row-start-1 space-y-1 shrink-0 min-w-0">
-                <h1 className="font-serif text-2xl sm:text-3xl font-semibold leading-tight tracking-tight text-foreground text-balance">
-                  Think clearly. Keep every source close.
-                </h1>
-                <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                  Extract PDFs, write cleanly, and ask questions grounded in your own notes.
-                </p>
-                <div className="pt-1 lg:hidden">
-                  <a
-                    href="#study-desk-preview"
-                    className="inline-flex min-h-10 items-center gap-1.5 text-xs font-medium text-primary hover:underline rounded px-1 -ml-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          <div className="flex items-center gap-4 lg:gap-6">
+            <div className="hidden md:flex items-center gap-5 text-[13px] text-[var(--l-muted)]">
+              <span>Private notebooks</span>
+              <span>Works with PDFs &amp; photos</span>
+              <span>Works offline</span>
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              onClick={toggleTheme}
+              aria-label={isDark ? 'Switch to light paper theme' : 'Switch to dark charcoal theme'}
+              className="h-9 w-9 shrink-0 border-[var(--l-border)] bg-[var(--l-card)] text-[var(--l-ink)] hover:bg-[var(--l-active-item)]"
+              data-testid="button-toggle-theme"
+            >
+              {isDark ? <Sun className="w-4 h-4" aria-hidden="true" /> : <Moon className="w-4 h-4" aria-hidden="true" />}
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-1 w-full max-w-[1380px] mx-auto px-4 sm:px-8 lg:px-12 pt-5 sm:pt-6 pb-4 flex flex-col justify-center focus:outline-none"
+      >
+        {/* Centered editorial thesis */}
+        <div className="text-center max-w-3xl mx-auto pb-4 sm:pb-5">
+          <h1 className="font-serif text-[32px] sm:text-[42px] lg:text-[46px] font-semibold leading-[1.08] tracking-[-0.028em] text-[var(--l-ink)] text-balance">
+            Think clearly. Keep every source close.
+          </h1>
+          <p className="mt-2 text-sm sm:text-[15px] text-[var(--l-muted)] leading-relaxed">
+            Turn PDFs and photos into editable notes, write cleanly, and get answers backed by your own pages.
+          </p>
+        </div>
+
+        {/* Limestone Gallery Stage framing Unified Folio (Workspace + Folder-Tabbed Auth Rail) */}
+        <div
+          className="rounded-[10px] border border-[var(--l-border)] p-3 sm:p-5 lg:p-7"
+          style={{ background: 'var(--l-stage-bg)' }}
+        >
+          <div className="rounded-[8px] border border-[var(--l-border)] bg-[var(--l-card)] shadow-[0_22px_48px_rgba(28,25,23,0.11)] overflow-hidden grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px]">
+            {/* Left: Interactive 3-Pane Workspace Preview (below auth on mobile, left on desktop) */}
+            <section
+              id="study-desk-preview"
+              aria-label="Noesis interactive workspace preview"
+              className="order-2 lg:order-1 border-t lg:border-t-0 lg:border-r border-[var(--l-border)] min-w-0"
+            >
+              <SpecimenDesk />
+            </section>
+
+            {/* Right: Folder-Tabbed Auth Rail */}
+            <section
+              aria-label="Account sign in and registration"
+              className="order-1 lg:order-2 bg-[var(--l-rail)] flex flex-col min-w-0"
+            >
+              {/* Folder Tabs along top edge */}
+              {step === 'auth' ? (
+                <div
+                  role="tablist"
+                  aria-label="Choose sign in or create account"
+                  className="relative grid grid-cols-2 bg-[var(--l-tab-bg)] border-b border-[var(--l-border)] shrink-0"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-0 left-0 w-1/2 h-[2.5px] bg-[var(--l-accent)] transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none z-10"
+                    style={{ transform: isSignUp ? 'translateX(100%)' : 'translateX(0%)' }}
+                  />
+                  <button
+                    id="auth-mode-tab-signin"
+                    type="button"
+                    role="tab"
+                    aria-selected={!isSignUp}
+                    aria-controls="auth-mode-panel"
+                    tabIndex={!isSignUp ? 0 : -1}
+                    onKeyDown={(e) =>
+                      handleTabKeyDown(e, AUTH_MODES, activeAuthMode, switchAuthMode, 'auth-mode')
+                    }
+                    onClick={() => switchAuthMode('signin')}
+                    className={`min-h-11 py-3 text-[13px] border-r border-[var(--l-border)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--l-accent)] ${
+                      !isSignUp
+                        ? 'bg-[var(--l-rail)] text-[var(--l-ink)] font-semibold -mb-px border-b border-b-[var(--l-rail)]'
+                        : 'text-[var(--l-muted)] font-medium hover:text-[var(--l-ink)]'
+                    }`}
                   >
-                    <span>Explore interactive study preview</span>
-                    <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
-                  </a>
+                    Sign in
+                  </button>
+
+                  <button
+                    id="auth-mode-tab-signup"
+                    type="button"
+                    role="tab"
+                    aria-selected={isSignUp}
+                    aria-controls="auth-mode-panel"
+                    tabIndex={isSignUp ? 0 : -1}
+                    onKeyDown={(e) =>
+                      handleTabKeyDown(e, AUTH_MODES, activeAuthMode, switchAuthMode, 'auth-mode')
+                    }
+                    onClick={() => switchAuthMode('signup')}
+                    className={`min-h-11 py-3 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--l-accent)] ${
+                      isSignUp
+                        ? 'bg-[var(--l-rail)] text-[var(--l-ink)] font-semibold -mb-px border-b border-b-[var(--l-rail)]'
+                        : 'text-[var(--l-muted)] font-medium hover:text-[var(--l-ink)]'
+                    }`}
+                  >
+                    Create account
+                  </button>
                 </div>
-              </div>
+              ) : (
+                <div className="bg-[var(--l-tab-bg)] border-b border-[var(--l-border)] px-6 py-3 text-[13px] font-semibold text-[var(--l-ink)] shrink-0">
+                  {step === 'verify_email'
+                    ? 'Verify your email'
+                    : step === 'forgot_password'
+                      ? 'Reset password'
+                      : 'Choose a new password'}
+                </div>
+              )}
 
-              {/* Primary auth panel immediately after thesis in DOM so focus matches mobile linear flow and jumps straight to action on desktop */}
-              <section
-                aria-label="Account sign in and registration"
-                className="lg:col-start-2 lg:row-start-1 lg:row-span-2 flex items-start lg:items-end justify-center lg:justify-end min-w-0"
-              >
-                <div className="w-full max-w-[420px] lg:ml-auto rounded-xl border border-border bg-card shadow p-5 sm:p-6 lg:py-7 sheet-settle">
-                  {step === 'auth' && (
-                    <div key="step-auth" className="space-y-4 sheet-settle">
-                      {/* Sign in / Create account accessible segmented switch */}
+              {/* Rail Body: confined form stage above steady 3-row ledger */}
+              <div className="flex-1 flex flex-col justify-between pb-5">
+                <div
+                  className={`relative px-5 sm:px-6 pt-5 pb-4 overflow-hidden folio-page-stage ${
+                    isAuthTurning ? 'folio-turning' : ''
+                  }`}
+                >
+                  <div className="folio-crease-shadow" aria-hidden="true" />
+
+                  <div
+                    className={`folio-page-leaf ${
+                      authTurnPhase === 'out'
+                        ? 'folio-page-turning-out'
+                        : authTurnPhase === 'in'
+                          ? 'folio-page-turning-in'
+                          : ''
+                    }`}
+                  >
+                    {step === 'auth' && (
                       <div
-                        role="tablist"
-                        aria-label="Choose sign in or create account"
-                        className="grid grid-cols-2 rounded-lg bg-muted p-1 border border-border/70"
+                        id="auth-mode-panel"
+                        role="tabpanel"
+                        aria-labelledby={`auth-mode-tab-${activeAuthMode}`}
+                        className="space-y-3"
                       >
-                        <button
-                          id="auth-mode-tab-signin"
-                          type="button"
-                          role="tab"
-                          aria-selected={!isSignUp}
-                          aria-controls="auth-mode-panel"
-                          tabIndex={!isSignUp ? 0 : -1}
-                          onKeyDown={(e) =>
-                            handleTabKeyDown(e, AUTH_MODES, activeAuthMode, switchAuthMode, 'auth-mode')
-                          }
-                          onClick={() => switchAuthMode('signin')}
-                          className={`relative min-h-10 sm:min-h-8 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                            !isSignUp
-                              ? 'bg-card text-foreground border border-border/70 shadow-2xs'
-                              : 'border border-transparent text-muted-foreground hover:text-foreground'
-                          }`}
-                        >
-                          <span>Sign in</span>
-                        </button>
+                        <div className="space-y-1">
+                          <h2 className="font-serif text-[26px] font-semibold leading-[1.15] tracking-[-0.02em] text-[var(--l-ink)]">
+                            {isSignUp ? 'Claim your study desk' : 'Open your notebooks'}
+                          </h2>
+                          <p className="text-[13px] text-[var(--l-muted)] leading-[1.45]">
+                            {isSignUp
+                              ? 'Start a private notebook space in under a minute.'
+                              : 'Pick up where your reading and writing left off.'}
+                          </p>
+                        </div>
 
-                        <button
-                          id="auth-mode-tab-signup"
-                          type="button"
-                          role="tab"
-                          aria-selected={isSignUp}
-                          aria-controls="auth-mode-panel"
-                          tabIndex={isSignUp ? 0 : -1}
-                          onKeyDown={(e) =>
-                            handleTabKeyDown(e, AUTH_MODES, activeAuthMode, switchAuthMode, 'auth-mode')
-                          }
-                          onClick={() => switchAuthMode('signup')}
-                          className={`relative min-h-10 sm:min-h-8 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                            isSignUp
-                              ? 'bg-card text-foreground border border-border/70 shadow-2xs'
-                              : 'border border-transparent text-muted-foreground hover:text-foreground'
-                          }`}
-                        >
-                          <span>Create account</span>
-                        </button>
-                      </div>
+                        {googleError && (
+                          <div
+                            role="alert"
+                            className="rounded-md border border-accent/40 bg-accent/10 p-2.5 text-xs text-[var(--l-ink)] flex items-start gap-2"
+                          >
+                            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-accent" aria-hidden="true" />
+                            <div className="space-y-0.5">
+                              <p className="font-semibold">Google Sign-In Unavailable</p>
+                              <p className="text-[var(--l-muted)]">{googleError}</p>
+                            </div>
+                          </div>
+                        )}
 
-                        <div
-                          id="auth-mode-panel"
-                          role="tabpanel"
-                          aria-labelledby={`auth-mode-tab-${activeAuthMode}`}
-                          className="space-y-3.5"
-                        >
-                          <div className="space-y-1">
-                            <h2 className="font-serif text-2xl font-semibold tracking-tight text-foreground">
-                              {isSignUp ? 'Claim your study desk' : 'Open your notebooks'}
-                            </h2>
-                            <p className="text-xs sm:text-sm text-muted-foreground leading-5">
-                              {isSignUp
-                                ? 'Private notebooks with local AI or your own keys.'
-                                : 'Pick up where your reading and drafting left off.'}
-                            </p>
+                        {authError && (
+                          <div
+                            role="alert"
+                            className="rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive flex items-start gap-2"
+                          >
+                            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                            <div className="space-y-0.5">
+                              <p className="font-semibold">{isSignUp ? 'Sign Up Notice' : 'Sign In Notice'}</p>
+                              <p>{authError}</p>
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="space-y-2.5">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="w-full min-h-10 h-auto py-2 whitespace-normal text-center border-[var(--l-input-border)] bg-[var(--l-card)] text-[var(--l-ink)] hover:bg-[var(--l-active-item)]"
+                            onClick={handleGoogleAuth}
+                            disabled={loading || isGoogleLoading}
+                            data-testid="button-google-auth"
+                          >
+                            <GoogleMark className="w-4 h-4 mr-2" />
+                            {isGoogleLoading ? 'Redirecting to Google...' : 'Continue with Google'}
+                          </Button>
+
+                          <div className="relative py-0.5">
+                            <Separator className="bg-[var(--l-border)]" />
+                            <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 bg-[var(--l-rail)] px-2.5 text-[11.5px] text-[var(--l-muted)]">
+                              or
+                            </span>
                           </div>
 
-                          {googleError && (
-                            <div
-                              role="alert"
-                              className="rounded-lg border border-accent/40 bg-accent/10 p-3 text-xs text-foreground flex items-start gap-2.5"
-                            >
-                              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-accent" aria-hidden="true" />
-                              <div className="space-y-0.5">
-                                <p className="font-semibold">Google Sign-In Unavailable</p>
-                                <p className="text-muted-foreground">{googleError}</p>
-                              </div>
-                            </div>
-                          )}
-
-                          {authError && (
-                            <div
-                              role="alert"
-                              className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive flex items-start gap-2.5"
-                            >
-                              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                              <div className="space-y-0.5">
-                                <p className="font-semibold">{isSignUp ? 'Sign Up Notice' : 'Sign In Notice'}</p>
-                                <p>{authError}</p>
-                              </div>
-                            </div>
-                          )}
-
-                          <div className="space-y-3">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              className="w-full min-h-10 h-auto py-2 whitespace-normal text-center"
-                              onClick={handleGoogleAuth}
-                              disabled={loading || isGoogleLoading}
-                              data-testid="button-google-auth"
-                            >
-                              <GoogleMark className="w-4 h-4 mr-2" />
-                              {isGoogleLoading ? 'Redirecting to Google...' : 'Continue with Google'}
-                            </Button>
-
-                            <div className="relative">
-                              <Separator />
-                              <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 bg-card px-2 text-xs text-muted-foreground">
-                                or
-                              </span>
+                          <form onSubmit={handleEmailAuth} noValidate className="space-y-2.5">
+                            <div className="space-y-1">
+                              <Label htmlFor="email" className="text-xs font-medium text-[var(--l-muted)]">
+                                Email
+                              </Label>
+                              <Input
+                                ref={emailInputRef}
+                                id="email"
+                                name="email"
+                                type="email"
+                                autoComplete="email"
+                                inputMode="email"
+                                maxLength={254}
+                                placeholder="your@email.com"
+                                value={email}
+                                onChange={(e) => {
+                                  setEmail(e.target.value);
+                                  setEmailError(null);
+                                  setAuthError(null);
+                                }}
+                                aria-invalid={Boolean(emailError)}
+                                aria-describedby={emailError ? 'email-error' : undefined}
+                                disabled={loading}
+                                className="h-[38px] border-[var(--l-input-border)] bg-[var(--l-card)] text-[var(--l-ink)] focus-visible:ring-[var(--l-accent)]"
+                                data-testid="input-email"
+                              />
+                              {emailError && (
+                                <p id="email-error" className="text-xs text-destructive">
+                                  {emailError}
+                                </p>
+                              )}
                             </div>
 
-                            <form onSubmit={handleEmailAuth} noValidate className="space-y-3">
-                              <div className="space-y-1.5">
-                                <Label htmlFor="email" className="text-xs font-medium">
-                                  Email
+                            <div className="space-y-1">
+                              <div className="flex min-h-7 items-center justify-between gap-2">
+                                <Label htmlFor="password" className="text-xs font-medium text-[var(--l-muted)]">
+                                  Password
                                 </Label>
-                                <Input
-                                  ref={emailInputRef}
-                                  id="email"
-                                  name="email"
-                                  type="email"
-                                  autoComplete="email"
-                                  inputMode="email"
-                                  maxLength={254}
-                                  placeholder="your@email.com"
-                                  value={email}
-                                  onChange={(e) => {
-                                    setEmail(e.target.value);
-                                    setEmailError(null);
-                                    setAuthError(null);
-                                  }}
-                                  aria-invalid={Boolean(emailError)}
-                                  aria-describedby={emailError ? 'email-error' : undefined}
-                                  disabled={loading}
-                                  data-testid="input-email"
-                                />
-                                {emailError && (
-                                  <p id="email-error" className="text-xs text-destructive">
-                                    {emailError}
-                                  </p>
-                                )}
-                              </div>
-
-                              <div className="space-y-1.5">
-                                <div className="flex min-h-10 sm:min-h-7 items-center justify-between gap-2">
-                                  <Label htmlFor="password" className="text-xs font-medium">
-                                    Password
-                                  </Label>
-                                  {!isSignUp && (
-                                    <button
-                                      type="button"
-                                      onClick={() => goToAuthStep('forgot_password')}
-                                      className="inline-flex min-h-10 sm:min-h-7 items-center rounded px-1.5 -mr-1.5 text-xs text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                      data-testid="button-forgot-password"
-                                    >
-                                      Forgot password?
-                                    </button>
-                                  )}
-                                </div>
-                                <div className="relative">
-                                  <Input
-                                    ref={passwordInputRef}
-                                    id="password"
-                                    name="password"
-                                    type={showPassword ? 'text' : 'password'}
-                                    autoComplete={isSignUp ? 'new-password' : 'current-password'}
-                                    maxLength={128}
-                                    placeholder={isSignUp ? 'At least 6 characters' : 'Enter your password'}
-                                    value={password}
-                                    onChange={(e) => {
-                                      setPassword(e.target.value);
-                                      setPasswordError(null);
-                                      setAuthError(null);
-                                    }}
-                                    aria-invalid={Boolean(passwordError)}
-                                    aria-describedby={
-                                      [
-                                        passwordError ? 'password-error' : '',
-                                        isSignUp ? 'password-hint' : '',
-                                      ]
-                                        .filter(Boolean)
-                                        .join(' ') || undefined
-                                    }
-                                    disabled={loading}
-                                    className="pr-11"
-                                    data-testid="input-password"
-                                  />
+                                {!isSignUp && (
                                   <button
                                     type="button"
-                                    onClick={() => setShowPassword((prev) => !prev)}
-                                    className="absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                                    data-testid="button-toggle-password"
+                                    onClick={() => goToAuthStep('forgot_password')}
+                                    className="inline-flex min-h-7 items-center rounded px-1 -mr-1 text-xs font-medium text-[var(--l-accent)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--l-accent)]"
+                                    data-testid="button-forgot-password"
                                   >
-                                    {showPassword ? (
-                                      <EyeOff className="w-4 h-4" aria-hidden="true" />
-                                    ) : (
-                                      <Eye className="w-4 h-4" aria-hidden="true" />
-                                    )}
+                                    Forgot password?
                                   </button>
-                                </div>
-                                {passwordError && (
-                                  <p id="password-error" className="text-xs text-destructive">
-                                    {passwordError}
-                                  </p>
                                 )}
-                                <div className="min-h-4">
-                                  {isSignUp && (
-                                    <p id="password-hint" className="text-xs leading-4 text-muted-foreground">
-                                      Must be at least 6 characters long.
-                                    </p>
-                                  )}
-                                </div>
                               </div>
+                              <div className="relative">
+                                <Input
+                                  ref={passwordInputRef}
+                                  id="password"
+                                  name="password"
+                                  type={showPassword ? 'text' : 'password'}
+                                  autoComplete={isSignUp ? 'new-password' : 'current-password'}
+                                  maxLength={128}
+                                  placeholder={isSignUp ? 'Create a password (6+ chars)' : 'Enter your password'}
+                                  value={password}
+                                  onChange={(e) => {
+                                    setPassword(e.target.value);
+                                    setPasswordError(null);
+                                    setAuthError(null);
+                                  }}
+                                  aria-invalid={Boolean(passwordError)}
+                                  aria-describedby={
+                                    [
+                                      passwordError ? 'password-error' : '',
+                                      isSignUp ? 'password-hint' : '',
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' ') || undefined
+                                  }
+                                  disabled={loading}
+                                  className="h-[38px] pr-11 border-[var(--l-input-border)] bg-[var(--l-card)] text-[var(--l-ink)] focus-visible:ring-[var(--l-accent)]"
+                                  data-testid="input-password"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setShowPassword((prev) => !prev)}
+                                  className="absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded text-[var(--l-muted)] hover:text-[var(--l-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--l-accent)]"
+                                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                  data-testid="button-toggle-password"
+                                >
+                                  {showPassword ? (
+                                    <EyeOff className="w-4 h-4" aria-hidden="true" />
+                                  ) : (
+                                    <Eye className="w-4 h-4" aria-hidden="true" />
+                                  )}
+                                </button>
+                              </div>
+                              {passwordError && (
+                                <p id="password-error" className="text-xs text-destructive">
+                                  {passwordError}
+                                </p>
+                              )}
+                              {isSignUp && (
+                                <p id="password-hint" className="text-[11.5px] leading-4 text-[var(--l-muted)]">
+                                  Use at least 6 characters.
+                                </p>
+                              )}
+                            </div>
 
-                              <Button
-                                type="submit"
-                                className="w-full min-h-10 h-auto py-2 whitespace-normal text-center"
-                                disabled={loading}
-                                data-testid="button-submit-auth"
-                              >
-                                <Mail className="w-4 h-4 mr-2" aria-hidden="true" />
-                                {loading
-                                  ? isSignUp
-                                    ? 'Creating account...'
-                                    : 'Signing in...'
-                                  : isSignUp
-                                    ? 'Create account with email'
-                                    : 'Sign in with email'}
-                              </Button>
-                            </form>
-
-                            {/* Quiet privacy reassurance (replaces redundant mode-switch link) */}
-                            <p className="flex items-center justify-center gap-1.5 text-center text-xs text-muted-foreground leading-relaxed border-t border-border/50 pt-3">
-                              <Lock className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
-                              <span>
-                                {isSignUp
-                                  ? 'Notes stay private · API keys encrypted at rest'
-                                  : 'Private notebooks · Encrypted personal keys'}
-                              </span>
-                            </p>
-                          </div>
+                            <Button
+                              type="submit"
+                              className="w-full min-h-10 h-auto py-2 whitespace-normal text-center bg-[var(--l-accent)] text-[var(--l-accent-fg)] border border-[var(--l-accent)] hover:bg-[var(--l-accent-hover)]"
+                              disabled={loading}
+                              data-testid="button-submit-auth"
+                            >
+                              {loading
+                                ? isSignUp
+                                  ? 'Creating account...'
+                                  : 'Signing in...'
+                                : isSignUp
+                                  ? 'Create account with email'
+                                  : 'Sign in with email'}
+                            </Button>
+                          </form>
                         </div>
                       </div>
                     )}
 
                     {step === 'verify_email' && (
-                      <div key="step-verify" className="space-y-4 sheet-settle">
+                      <div key="step-verify" className="space-y-4">
                         <div className="space-y-2">
-                          <div className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-primary/10 text-primary">
+                          <div className="inline-flex items-center justify-center w-10 h-10 rounded-lg border border-[var(--l-border)] bg-[var(--l-card)] text-[var(--l-accent)]">
                             <Mail className="w-5 h-5" aria-hidden="true" />
                           </div>
-                          <h2 ref={stepHeadingRef} tabIndex={-1} className="font-serif text-2xl font-semibold focus:outline-none">
+                          <h2 ref={stepHeadingRef} tabIndex={-1} className="font-serif text-2xl font-semibold text-[var(--l-ink)] focus:outline-none">
                             Verify your email
                           </h2>
-                          <p className="text-sm text-muted-foreground leading-relaxed">
+                          <p className="text-sm text-[var(--l-muted)] leading-relaxed">
                             We&apos;ve sent a verification link to{' '}
-                            <span className="font-medium text-foreground break-all">{email}</span>. Click it to
+                            <span className="font-medium text-[var(--l-ink)] break-all">{email}</span>. Click it to
                             activate your account.
                           </p>
                         </div>
@@ -942,7 +1003,7 @@ export default function Login() {
                         <div className="space-y-3">
                           <Button
                             type="button"
-                            className="w-full min-h-10"
+                            className="w-full min-h-10 bg-[var(--l-accent)] text-[var(--l-accent-fg)] border border-[var(--l-accent)] hover:bg-[var(--l-accent-hover)]"
                             onClick={handleCheckStatus}
                             disabled={loading}
                             data-testid="button-check-status"
@@ -954,7 +1015,7 @@ export default function Login() {
                             <button
                               type="button"
                               onClick={handleResendEmail}
-                              className="inline-flex min-h-10 sm:min-h-8 items-center rounded px-1.5 text-primary hover:underline disabled:text-muted-foreground disabled:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              className="inline-flex min-h-10 sm:min-h-8 items-center rounded px-1.5 text-[var(--l-accent)] hover:underline disabled:text-[var(--l-muted)] disabled:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--l-accent)]"
                               disabled={loading || resendCooldown > 0}
                             >
                               {resendCooldown > 0
@@ -964,7 +1025,7 @@ export default function Login() {
                             <button
                               type="button"
                               onClick={() => goToAuthStep('auth')}
-                              className="inline-flex min-h-10 sm:min-h-8 items-center gap-1 rounded px-1.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              className="inline-flex min-h-10 sm:min-h-8 items-center gap-1 rounded px-1.5 text-[var(--l-muted)] hover:text-[var(--l-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--l-accent)]"
                               disabled={loading}
                             >
                               <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
@@ -976,15 +1037,15 @@ export default function Login() {
                     )}
 
                     {step === 'forgot_password' && (
-                      <div key="step-forgot" className="space-y-4 sheet-settle">
+                      <div key="step-forgot" className="space-y-4">
                         <div className="space-y-2">
-                          <div className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-primary/10 text-primary">
+                          <div className="inline-flex items-center justify-center w-10 h-10 rounded-lg border border-[var(--l-border)] bg-[var(--l-card)] text-[var(--l-accent)]">
                             <KeyRound className="w-5 h-5" aria-hidden="true" />
                           </div>
-                          <h2 ref={stepHeadingRef} tabIndex={-1} className="font-serif text-2xl font-semibold focus:outline-none">
+                          <h2 ref={stepHeadingRef} tabIndex={-1} className="font-serif text-2xl font-semibold text-[var(--l-ink)] focus:outline-none">
                             Reset your password
                           </h2>
-                          <p className="text-sm text-muted-foreground">
+                          <p className="text-sm text-[var(--l-muted)]">
                             Enter your account email and we&apos;ll send a secure reset link.
                           </p>
                         </div>
@@ -1063,7 +1124,7 @@ export default function Login() {
                                 </p>
                               )}
                             </div>
-                            <Button type="submit" className="w-full min-h-10" disabled={loading}>
+                            <Button type="submit" className="w-full min-h-10 bg-[var(--l-accent)] text-[var(--l-accent-fg)] border border-[var(--l-accent)] hover:bg-[var(--l-accent-hover)]" disabled={loading}>
                               {loading ? 'Sending reset link...' : 'Send reset link'}
                             </Button>
                           </form>
@@ -1072,7 +1133,7 @@ export default function Login() {
                         <button
                           type="button"
                           onClick={() => goToAuthStep('auth')}
-                          className="inline-flex min-h-10 sm:min-h-8 items-center gap-1 rounded px-1.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="inline-flex min-h-10 sm:min-h-8 items-center gap-1 rounded px-1.5 text-xs text-[var(--l-muted)] hover:text-[var(--l-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--l-accent)]"
                         >
                           <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
                           Back to sign in
@@ -1081,7 +1142,7 @@ export default function Login() {
                     )}
 
                     {step === 'reset_password' && (
-                      <div key="step-reset" className="space-y-4 sheet-settle">
+                      <div key="step-reset" className="space-y-4">
                         <div className="space-y-2">
                           <div className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-primary/10 text-primary">
                             <KeyRound className="w-5 h-5" aria-hidden="true" />
@@ -1207,7 +1268,7 @@ export default function Login() {
                             )}
                           </div>
 
-                          <Button type="submit" className="w-full min-h-10" disabled={loading}>
+                          <Button type="submit" className="w-full min-h-10 bg-[var(--l-accent)] text-[var(--l-accent-fg)] border border-[var(--l-accent)] hover:bg-[var(--l-accent-hover)]" disabled={loading}>
                             {loading ? 'Updating password...' : 'Update password'}
                           </Button>
                         </form>
@@ -1215,37 +1276,84 @@ export default function Login() {
                         <button
                           type="button"
                           onClick={() => goToAuthStep('auth')}
-                          className="inline-flex min-h-10 sm:min-h-8 items-center gap-1 rounded px-1.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="inline-flex min-h-10 sm:min-h-8 items-center gap-1 rounded px-1.5 text-xs text-[var(--l-muted)] hover:text-[var(--l-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--l-accent)]"
                         >
                           <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
                           Back to sign in
                         </button>
                       </div>
                     )}
+                  </div>
                 </div>
-              </section>
 
-              {/* Interactive desk preview (left column row-2 on desktop, below auth on mobile) */}
-              <section
-                id="study-desk-preview"
-                aria-label="Noesis interactive study preview"
-                className="lg:col-start-1 lg:row-start-2 flex flex-col min-w-0"
-              >
-                <div className="flex-1 flex flex-col sheet-settle">
-                  <SpecimenDesk />
+                {/* Steady plain-English trust ledger (untouched by page-turn animation above) */}
+                <div className="mx-5 sm:mx-6 border-t border-[var(--l-border)] pt-3.5 space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <span
+                      aria-hidden="true"
+                      className="mt-0.5 w-6 h-6 rounded-[5px] border border-[var(--l-border)] bg-[var(--l-card)] text-[var(--l-accent)] flex items-center justify-center shrink-0"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold leading-[1.3] text-[var(--l-ink)]">
+                        Private by default
+                      </p>
+                      <p className="text-[11.5px] leading-[1.4] text-[var(--l-muted)] mt-0.5">
+                        Your notes and uploaded files stay yours—never shared.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-2.5">
+                    <span
+                      aria-hidden="true"
+                      className="mt-0.5 w-6 h-6 rounded-[5px] border border-[var(--l-border)] bg-[var(--l-card)] text-[var(--l-accent)] flex items-center justify-center shrink-0"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold leading-[1.3] text-[var(--l-ink)]">
+                        Use any AI you prefer
+                      </p>
+                      <p className="text-[11.5px] leading-[1.4] text-[var(--l-muted)] mt-0.5">
+                        Use built-in AI, your own API key, or work offline.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-2.5">
+                    <span
+                      aria-hidden="true"
+                      className="mt-0.5 w-6 h-6 rounded-[5px] border border-[var(--l-border)] bg-[var(--l-card)] text-[var(--l-accent)] flex items-center justify-center shrink-0"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold leading-[1.3] text-[var(--l-ink)]">
+                        Answers linked to your pages
+                      </p>
+                      <p className="text-[11.5px] leading-[1.4] text-[var(--l-muted)] mt-0.5">
+                        Every reply points straight back to the note it came from.
+                      </p>
+                    </div>
+                  </div>
                 </div>
-              </section>
-            </div>
-          </main>
-
-          {/* Full-bleed archival footer mirroring <header> framing outside <main> */}
-          <footer className="relative z-10 shrink-0 border-t border-border/80 bg-card/95">
-            <div className="max-w-7xl mx-auto px-4 sm:px-8 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span>© {new Date().getFullYear()} Noesis · Archival Second Brain</span>
-              <span>PDF &amp; Scan OCR · Cited search · Encrypted personal keys</span>
-            </div>
-          </footer>
+              </div>
+            </section>
+          </div>
         </div>
+      </main>
+
+      <footer className="shrink-0 py-3 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="max-w-[1380px] mx-auto flex flex-wrap items-center justify-center gap-x-6 gap-y-1 text-xs text-[var(--l-muted)]">
+          <span>Turn PDFs into notes</span>
+          <span aria-hidden="true">·</span>
+          <span>Write without distraction</span>
+          <span aria-hidden="true">·</span>
+          <span>Ask your own notebooks</span>
+        </div>
+      </footer>
     </div>
   );
 }

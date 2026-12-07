@@ -10,6 +10,7 @@ const AI_ENGINE_KEY = 'noesis_ai_engine';
 const AUTO_ROUTING_MODE_KEY = 'noesis_auto_routing_mode';
 const OLLAMA_URL_KEY = 'noesis_ollama_url';
 const OLLAMA_MODEL_KEY = 'noesis_ollama_model';
+const OLLAMA_OCR_MODEL_KEY = 'noesis_ollama_ocr_model';
 const WEBLLM_MODEL_KEY = 'noesis_webllm_model';
 
 export const DEFAULT_OLLAMA_BASE_URL = 'http://127.0.0.1:11434';
@@ -194,6 +195,19 @@ export function setOllamaModel(model: string): void {
     localStorage.setItem(OLLAMA_MODEL_KEY, trimmed);
   } else {
     localStorage.removeItem(OLLAMA_MODEL_KEY);
+  }
+}
+
+export function getOllamaOcrModel(): string {
+  return localStorage.getItem(OLLAMA_OCR_MODEL_KEY)?.trim() || '';
+}
+
+export function setOllamaOcrModel(model: string): void {
+  const trimmed = model.trim();
+  if (trimmed) {
+    localStorage.setItem(OLLAMA_OCR_MODEL_KEY, trimmed);
+  } else {
+    localStorage.removeItem(OLLAMA_OCR_MODEL_KEY);
   }
 }
 

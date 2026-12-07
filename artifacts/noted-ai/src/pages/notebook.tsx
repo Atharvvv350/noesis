@@ -33,6 +33,7 @@ import {
   getLocalAiEnginePreference,
   getOllamaBaseUrl,
   getOllamaModel,
+  getOllamaOcrModel,
   getWebLlmModel,
   setLocalAiEnginePreference,
   type AiEnginePreference,
@@ -55,8 +56,8 @@ import { apiUrl } from '@/lib/api-url';
 import { escapeHtml, markdownToHtml } from '@/lib/markdown';
 import {
   isVisionCapableOllamaModel,
-  resolveActiveOllamaModel,
   resolveOcrCapability,
+  resolveOcrOllamaModel,
   type OllamaProbeSummary,
 } from '@/lib/ocr-capability';
 import {
@@ -324,10 +325,20 @@ function classifyChatError(
     return 'auth';
   }
   if (
+    lower.includes('cannot reach ollama') ||
+    lower.includes('econnrefused') ||
+    (lower.includes('ollama') && lower.includes('not installed'))
+  ) {
+    return 'server';
+  }
+  if (
     status === 429 ||
     status === 503 ||
     lower.includes('rate limit') ||
+    lower.includes('rate_limit') ||
+    lower.includes('tokens per minute') ||
     lower.includes('quota') ||
+    lower.includes('resource_exhausted') ||
     lower.includes('high demand') ||
     lower.includes('unavailable')
   ) {
@@ -339,6 +350,8 @@ function classifyChatError(
     status === 403 ||
     lower.includes('api key') ||
     lower.includes('byok') ||
+    lower.includes('no ai provider configured') ||
+    lower.includes('decrypted') ||
     lower.includes('unauthorized') ||
     lower.includes('missing key')
   ) {
@@ -428,6 +441,7 @@ export default function NotebookWorkspace() {
   );
   const ollamaBaseUrl = getOllamaBaseUrl();
   const ollamaModel = getOllamaModel();
+  const ollamaOcrModel = getOllamaOcrModel();
   const autoRoutingMode = getAutoRoutingMode();
   const ollamaStatusQuery = useQuery<OllamaProbeSummary>({
     queryKey: ['ollama-status', ollamaBaseUrl],
@@ -454,11 +468,12 @@ export default function NotebookWorkspace() {
       resolveOcrCapability({
         aiEngine,
         ollamaModel,
+        ollamaOcrModel,
         webLlmModel: getWebLlmModel(),
         ollamaStatus: ollamaStatusQuery.data,
         isCheckingOllama: ollamaStatusQuery.isFetching,
       }),
-    [aiEngine, ollamaModel, ollamaStatusQuery.data, ollamaStatusQuery.isFetching],
+    [aiEngine, ollamaModel, ollamaOcrModel, ollamaStatusQuery.data, ollamaStatusQuery.isFetching],
   );
   const webChatCapability = useMemo(() => resolveWebChatCapability(aiEngine), [aiEngine]);
   const effectiveChatMode: ChatMode = webChatCapability.supported ? chatMode : 'notebook';
@@ -472,6 +487,8 @@ export default function NotebookWorkspace() {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isNotesOpen, setIsNotesOpen] = useState(false);
   const [isChatSending, setIsChatSending] = useState(false);
+  const [chatCooldowns, setChatCooldowns] = useState<Partial<Record<AiEnginePreference, number>>>({});
+  const [cooldownNowMs, setCooldownNowMs] = useState(() => Date.now());
   const [pendingWebLlmChat, setPendingWebLlmChat] = useState<{
     prompt: string;
     modelId: string;
@@ -487,6 +504,38 @@ export default function NotebookWorkspace() {
   useEffect(() => {
     return subscribeWebLlmState(setWebLlmState);
   }, []);
+
+  useEffect(() => {
+    const now = Date.now();
+    const hasActiveCooldown = Object.values(chatCooldowns).some((until) => (until ?? 0) > now);
+    if (!hasActiveCooldown) return;
+
+    setCooldownNowMs(now);
+    const intervalId = window.setInterval(() => {
+      const current = Date.now();
+      setCooldownNowMs(current);
+      setChatCooldowns((prev) => {
+        const next: Partial<Record<AiEnginePreference, number>> = {};
+        let changed = false;
+        for (const [key, until] of Object.entries(prev) as Array<[AiEnginePreference, number | undefined]>) {
+          if (until && until > current) {
+            next[key] = until;
+          } else if (until !== undefined) {
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 250);
+
+    return () => window.clearInterval(intervalId);
+  }, [chatCooldowns]);
+
+  const activeCooldownUntil = chatCooldowns[aiEngine] ?? 0;
+  const activeChatCooldownSeconds =
+    activeCooldownUntil > cooldownNowMs
+      ? Math.max(1, Math.ceil((activeCooldownUntil - cooldownNowMs) / 1000))
+      : 0;
 
   useEffect(() => {
     if (!profileQuery.data?.preferred_ai_provider) return;
@@ -1153,6 +1202,7 @@ export default function NotebookWorkspace() {
 
       const activeOllamaBaseUrl = getOllamaBaseUrl();
       const activeOllamaModel = getOllamaModel();
+      const activeOllamaOcrModel = getOllamaOcrModel();
 
       const runBrowserOllamaOcr = async () => {
         if (prepared.mimeType === 'application/pdf') {
@@ -1170,13 +1220,15 @@ export default function NotebookWorkspace() {
           );
         }
         const resolvedModel =
-          resolveActiveOllamaModel(activeOllamaModel, probe) || probe.models[0] || '';
+          resolveOcrOllamaModel(activeOllamaOcrModel, activeOllamaModel, probe) ||
+          probe.models[0] ||
+          '';
         const hasVision =
           (probe.visionModels ?? []).includes(resolvedModel) ||
           isVisionCapableOllamaModel(resolvedModel);
         if (!hasVision) {
           throw new Error(
-            `Ollama model "${resolvedModel || 'default'}" does not support image parsing. Pull a vision model (such as llama3.2-vision, llava, or qwen2.5vl) or switch AI engine in Settings.`,
+            `Ollama model "${resolvedModel || 'default'}" does not support image parsing. Pull an OCR/vision model (such as lightonocr, llama3.2-vision, or llava) or switch AI engine in Settings.`,
           );
         }
         const [ocrReply, fileHash] = await Promise.all([
@@ -1197,11 +1249,28 @@ export default function NotebookWorkspace() {
       };
 
       const useBrowserDirectOcr =
-        shouldUseBrowserDirectOllama(activeOllamaBaseUrl) && aiEngine === 'ollama';
+        shouldUseBrowserDirectOllama(activeOllamaBaseUrl) &&
+        (aiEngine === 'ollama' ||
+          (aiEngine === 'auto' && prepared.mimeType !== 'application/pdf' && !!activeOllamaOcrModel));
 
       let result: { text: string; file_hash?: string | null; cached?: boolean };
       if (useBrowserDirectOcr) {
-        result = await runBrowserOllamaOcr();
+        try {
+          result = await runBrowserOllamaOcr();
+        } catch (localOcrErr) {
+          if (aiEngine !== 'auto') {
+            throw localOcrErr;
+          }
+          result = await ocrImage.mutateAsync({
+            data: {
+              image_base64: prepared.base64,
+              mime_type: prepared.mimeType,
+              ollama_base_url: activeOllamaBaseUrl,
+              ...(activeOllamaModel ? { ollama_model: activeOllamaModel } : {}),
+              ...(activeOllamaOcrModel ? { ollama_ocr_model: activeOllamaOcrModel } : {}),
+            } as Parameters<typeof ocrImage.mutateAsync>[0]['data'],
+          });
+        }
       } else {
         try {
           result = await ocrImage.mutateAsync({
@@ -1211,6 +1280,7 @@ export default function NotebookWorkspace() {
               ...(aiEngine !== 'auto' ? { provider: aiEngine } : {}),
               ollama_base_url: activeOllamaBaseUrl,
               ...(activeOllamaModel ? { ollama_model: activeOllamaModel } : {}),
+              ...(activeOllamaOcrModel ? { ollama_ocr_model: activeOllamaOcrModel } : {}),
             } as Parameters<typeof ocrImage.mutateAsync>[0]['data'],
           });
         } catch (serverOcrErr) {
@@ -1218,7 +1288,7 @@ export default function NotebookWorkspace() {
             aiEngine === 'auto' &&
             prepared.mimeType !== 'application/pdf' &&
             shouldUseBrowserDirectOllama(activeOllamaBaseUrl) &&
-            (ollamaStatusQuery.data?.visionModels?.length ?? 0) > 0;
+            ((ollamaStatusQuery.data?.visionModels?.length ?? 0) > 0 || !!activeOllamaOcrModel);
           if (!canFallbackToBrowserOllama) {
             throw serverOcrErr;
           }
@@ -1459,6 +1529,36 @@ export default function NotebookWorkspace() {
 
     const userMessage = prompt.trim();
     const targetEngine = options?.engineOverride ?? aiEngine;
+    if ((chatCooldowns[targetEngine] ?? 0) > Date.now()) return;
+
+    const triggerChatCooldown = (seconds: number, streamProvider?: string) => {
+      const clamped = Math.max(1, Math.min(Math.ceil(seconds), 300));
+      const until = Date.now() + clamped * 1000;
+      setCooldownNowMs(Date.now());
+      setChatCooldowns((prev) => {
+        const next: Partial<Record<AiEnginePreference, number>> = {
+          ...prev,
+          [targetEngine]: Math.max(prev[targetEngine] ?? 0, until),
+        };
+        if (
+          streamProvider === 'gemini' ||
+          streamProvider === 'openai' ||
+          streamProvider === 'claude' ||
+          streamProvider === 'ollama' ||
+          streamProvider === 'webllm'
+        ) {
+          next[streamProvider] = Math.max(prev[streamProvider] ?? 0, until);
+        }
+        return next;
+      });
+    };
+
+    const parseRetrySecondsFromText = (text: string): number | undefined => {
+      const match = text.match(/(?:wait(?:\s+about)?|retry\s+in)\s+(\d+)\s*s/i);
+      if (!match?.[1]) return undefined;
+      const secs = Number.parseInt(match[1], 10);
+      return Number.isFinite(secs) && secs > 0 ? secs : undefined;
+    };
 
     if (targetEngine === 'webllm' && !options?.skipDownloadConfirm) {
       const modelId = getWebLlmModel();
@@ -1503,6 +1603,8 @@ export default function NotebookWorkspace() {
     const controller = new AbortController();
     chatAbortRef.current = controller;
     let httpStatus: number | undefined;
+    let httpRetryAfterSeconds: number | undefined;
+    let activeStreamProvider: string | undefined;
     let hadSession = true;
     let timeoutTriggered = false;
     let receivedToken = false;
@@ -1738,9 +1840,16 @@ export default function NotebookWorkspace() {
       if (!response.ok || !response.body) {
         const rawText = await response.text();
         let parsedMessage = rawText;
+        const headerRetry = Number.parseInt(response.headers.get('retry-after') ?? '', 10);
+        if (Number.isFinite(headerRetry) && headerRetry > 0) {
+          httpRetryAfterSeconds = headerRetry;
+        }
         try {
-          const parsed = JSON.parse(rawText) as { error?: string };
+          const parsed = JSON.parse(rawText) as { error?: string; retryAfterSeconds?: number };
           if (parsed?.error) parsedMessage = parsed.error;
+          if (typeof parsed?.retryAfterSeconds === 'number' && parsed.retryAfterSeconds > 0) {
+            httpRetryAfterSeconds = parsed.retryAfterSeconds;
+          }
         } catch {
           // Keep raw text
         }
@@ -1765,7 +1874,7 @@ export default function NotebookWorkspace() {
           | { type: 'citations'; citations: NonNullable<ChatMessage['citations']> }
           | { type: 'web_citations'; citations: NonNullable<ChatMessage['webCitations']> }
           | { type: 'token'; content: string }
-          | { type: 'error'; error: string }
+          | { type: 'error'; error: string; status?: number; code?: string; retryAfterSeconds?: number }
           | { type: 'done' };
 
         try {
@@ -1776,6 +1885,7 @@ export default function NotebookWorkspace() {
 
         if (payload.type === 'meta') {
           if (payload.provider) {
+            activeStreamProvider = payload.provider;
             setMessages((current) => {
               const lastIdx = current.length - 1;
               const last = current[lastIdx];
@@ -1785,7 +1895,9 @@ export default function NotebookWorkspace() {
                 {
                   ...last,
                   provider: payload.provider,
-                  ...(payload.model ? { model: payload.model } : {}),
+                  model:
+                    payload.model ??
+                    (last.provider === payload.provider ? last.model : undefined),
                 },
               ];
             });
@@ -1828,7 +1940,17 @@ export default function NotebookWorkspace() {
         } else if (payload.type === 'error') {
           receivedErrorEvent = true;
           clearResponseTimer();
-          const errorKind = classifyChatError(httpStatus, payload.error, hadSession);
+          const errorStatus = typeof payload.status === 'number' ? payload.status : httpStatus;
+          const errorKind = classifyChatError(errorStatus, payload.error, hadSession);
+          const cooldownSecs =
+            typeof payload.retryAfterSeconds === 'number' && payload.retryAfterSeconds > 0
+              ? payload.retryAfterSeconds
+              : errorKind === 'rate_limit'
+                ? (parseRetrySecondsFromText(payload.error) ?? 15)
+                : 0;
+          if (cooldownSecs > 0) {
+            triggerChatCooldown(cooldownSecs, activeStreamProvider);
+          }
           setMessages((current) => {
             const lastIdx = current.length - 1;
             const last = current[lastIdx];
@@ -1931,6 +2053,12 @@ export default function NotebookWorkspace() {
       const errorKind = timeoutTriggered
         ? 'timeout'
         : classifyChatError(httpStatus, rawMessage, hadSession);
+      const catchCooldownSecs =
+        httpRetryAfterSeconds ??
+        (errorKind === 'rate_limit' ? (parseRetrySecondsFromText(rawMessage) ?? 15) : 0);
+      if (catchCooldownSecs > 0) {
+        triggerChatCooldown(catchCooldownSecs, activeStreamProvider);
+      }
       const message =
         errorKind === 'timeout' && !rawMessage.toLowerCase().includes('ai response timed out')
           ? `AI response timed out. ${rawMessage}`
@@ -2253,6 +2381,7 @@ export default function NotebookWorkspace() {
       messages={messages}
       chatInput={chatInput}
       isSending={isChatSending}
+      cooldownSeconds={activeChatCooldownSeconds}
       hasSelectedNote={!!selectedNote}
       isMobileSheet={mobileSheet}
       inputRef={copilotInputRef}

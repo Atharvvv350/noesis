@@ -66,73 +66,73 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-/* LIGHT MODE - Warm sepia tones, aged paper */
+/* LIGHT MODE - Honed limestone & oxblood bookcloth ("The Oxblood Folio") */
 :root {
   color-scheme: light;
-  --button-outline: rgba(48, 35, 22, 0.56);
-  --badge-outline: rgba(0, 0, 0, 0.08);
+  --button-outline: rgba(28, 25, 23, 0.42);
+  --badge-outline: rgba(28, 25, 23, 0.08);
   --opaque-button-border-intensity: -8;
-  --elevate-1: rgba(0, 0, 0, 0.03);
-  --elevate-2: rgba(0, 0, 0, 0.08);
+  --elevate-1: rgba(28, 25, 23, 0.03);
+  --elevate-2: rgba(28, 25, 23, 0.07);
 
-  /* Warm cream paper background */
-  --background: 42 35% 96%;
-  --foreground: 28 25% 15%;
+  /* Honed limestone canvas */
+  --background: 39 24% 94%;
+  --foreground: 24 10% 10%;
 
-  /* Subtle borders & accessible input boundaries (>=3:1 WCAG 1.4.11) */
-  --border: 38 20% 78%;
-  --input: 35 20% 48%;
-  --ring: 28 45% 45%;
+  /* Warm hairline borders & >=3:1 accessible input boundaries */
+  --border: 37 16% 81%;
+  --input: 35 14% 48%;
+  --ring: 0 45% 33%;
 
-  /* Cards — slightly elevated cream */
+  /* Cards — elevated warm gallery vellum */
   --card: 40 40% 98%;
-  --card-foreground: 28 25% 15%;
-  --card-border: 38 20% 90%;
+  --card-foreground: 24 10% 10%;
+  --card-border: 37 18% 85%;
 
-  /* Sidebar — warmer, deeper */
-  --sidebar: 35 18% 92%;
-  --sidebar-foreground: 28 22% 20%;
-  --sidebar-border: 35 15% 85%;
-  --sidebar-primary: 28 45% 38%;
+  /* Sidebar — honed stone rail */
+  --sidebar: 36 27% 93%;
+  --sidebar-foreground: 24 10% 14%;
+  --sidebar-border: 37 18% 85%;
+  --sidebar-primary: 0 45% 33%;
   --sidebar-primary-foreground: 40 40% 98%;
-  --sidebar-accent: 38 30% 88%;
-  --sidebar-accent-foreground: 28 25% 15%;
-  --sidebar-ring: 28 45% 45%;
+  --sidebar-accent: 37 22% 88%;
+  --sidebar-accent-foreground: 24 10% 10%;
+  --sidebar-ring: 0 45% 33%;
 
   /* Popovers */
   --popover: 40 40% 98%;
-  --popover-foreground: 28 25% 15%;
-  --popover-border: 38 20% 88%;
+  --popover-foreground: 24 10% 10%;
+  --popover-border: 37 16% 84%;
 
-  /* Primary — burnt umber, warm ink */
-  --primary: 28 45% 38%;
+  /* Primary — deep oxblood bookcloth */
+  --primary: 0 45% 33%;
   --primary-foreground: 40 40% 98%;
 
-  /* Secondary — muted sepia */
-  --secondary: 38 25% 88%;
-  --secondary-foreground: 28 25% 15%;
+  /* Secondary — warm stone tab/surface */
+  --secondary: 36 21% 90%;
+  --secondary-foreground: 24 10% 10%;
 
-  /* Muted — soft beige */
-  --muted: 38 20% 92%;
-  --muted-foreground: 28 20% 34%;
+  /* Muted — soft stone */
+  --muted: 36 22% 91%;
+  --muted-foreground: 30 7% 35%;
 
-  /* Accent — terracotta highlight */
-  --accent: 18 58% 43%;
+  /* Accent — rich crimson-oxblood */
+  --accent: 0 42% 40%;
   --accent-foreground: 40 40% 98%;
 
   /* Destructive */
-  --destructive: 0 68% 44%;
+  --destructive: 0 72% 45%;
   --destructive-foreground: 40 40% 98%;
 
   /* Semantic status */
   --status-success: 152 55% 30%;
 
   /* Charts */
-  --chart-1: 28 45% 38%;
-  --chart-2: 18 55% 55%;
-  --chart-3: 45 60% 50%;
-  --chart-4: 200 30% 45%;
-  --chart-5: 280 40% 50%;
+  --chart-1: 0 45% 33%;
+  --chart-2: 28 45% 42%;
+  --chart-3: 45 55% 48%;
+  --chart-4: 200 28% 45%;
+  --chart-5: 280 35% 48%;
 
   --app-font-sans: 'Inter', 'Inter Fallback', system-ui, sans-serif;
   --app-font-serif: 'EB Garamond', 'EB Garamond Fallback', Georgia, serif;
@@ -169,56 +169,56 @@
 
 .dark {
   color-scheme: dark;
-  --button-outline: rgba(244, 236, 226, 0.38);
+  --button-outline: rgba(242, 237, 228, 0.36);
   --badge-outline: rgba(255, 255, 255, 0.08);
   --opaque-button-border-intensity: 9;
   --elevate-1: rgba(255, 255, 255, 0.04);
   --elevate-2: rgba(255, 255, 255, 0.09);
 
-  /* Deep charcoal with warm undertone */
-  --background: 28 12% 8%;
-  --foreground: 40 25% 92%;
+  /* Obsidian desk canvas (#141210) */
+  --background: 30 10% 7%;
+  --foreground: 38 30% 92%;
 
-  /* Borders & accessible input boundaries (>=3:1 WCAG 1.4.11) */
-  --border: 28 10% 26%;
-  --input: 28 12% 46%;
-  --ring: 28 45% 55%;
+  /* Hairline borders & accessible input boundaries (>=3:1 WCAG 1.4.11) */
+  --border: 30 12% 18%;
+  --input: 30 12% 42%;
+  --ring: 28 52% 54%;
 
-  /* Cards — slightly elevated */
-  --card: 28 10% 11%;
-  --card-foreground: 40 25% 92%;
-  --card-border: 28 8% 16%;
+  /* Cards — elevated dark folio (#1d1a17) */
+  --card: 30 11% 10%;
+  --card-foreground: 38 30% 92%;
+  --card-border: 30 11% 15%;
 
-  /* Sidebar — slightly lighter than bg */
-  --sidebar: 28 10% 10%;
-  --sidebar-foreground: 40 20% 85%;
-  --sidebar-border: 28 8% 16%;
-  --sidebar-primary: 28 45% 48%;
-  --sidebar-primary-foreground: 28 12% 8%;
-  --sidebar-accent: 28 12% 16%;
-  --sidebar-accent-foreground: 40 25% 92%;
-  --sidebar-ring: 28 45% 55%;
+  /* Sidebar — recessed dark stone (#161311) */
+  --sidebar: 30 11% 8.5%;
+  --sidebar-foreground: 38 22% 85%;
+  --sidebar-border: 30 11% 15%;
+  --sidebar-primary: 28 52% 54%;
+  --sidebar-primary-foreground: 30 10% 7%;
+  --sidebar-accent: 30 12% 14%;
+  --sidebar-accent-foreground: 38 30% 92%;
+  --sidebar-ring: 28 52% 54%;
 
   /* Popovers */
-  --popover: 28 10% 11%;
-  --popover-foreground: 40 25% 92%;
-  --popover-border: 28 8% 18%;
+  --popover: 30 11% 10%;
+  --popover-foreground: 38 30% 92%;
+  --popover-border: 30 11% 16%;
 
-  /* Primary — warm burnt umber */
+  /* Primary — burnished amber-brass (#c7864d) */
   --primary: 28 52% 54%;
-  --primary-foreground: 28 12% 8%;
+  --primary-foreground: 30 10% 7%;
 
   /* Secondary */
-  --secondary: 28 12% 18%;
-  --secondary-foreground: 40 25% 92%;
+  --secondary: 30 12% 15%;
+  --secondary-foreground: 38 30% 92%;
 
   /* Muted */
-  --muted: 28 10% 16%;
-  --muted-foreground: 40 16% 68%;
+  --muted: 30 10% 14%;
+  --muted-foreground: 34 11% 63%;
 
-  /* Accent — terracotta */
-  --accent: 18 55% 58%;
-  --accent-foreground: 28 12% 8%;
+  /* Accent — warm muted oxblood rose */
+  --accent: 8 52% 58%;
+  --accent-foreground: 30 10% 7%;
 
   /* Destructive (>=4.5:1 text contrast on --card and bg-destructive/10) */
   --destructive: 0 74% 70%;
@@ -715,6 +715,165 @@
     will-change: transform, opacity;
   }
 
+  /* 5C-1 Landing Surface tokens (Oxblood & Limestone Gallery; dark mode warm-obsidian complement) */
+  .landing-5c1 {
+    --l-bg: #f3f0ea;
+    --l-card: #fcfbf8;
+    --l-rail: #f8f6f1;
+    --l-sidebar: #f3efe9;
+    --l-tab-bg: #eae4da;
+    --l-active-item: #e8e2d8;
+    --l-ink: #1c1917;
+    --l-muted: #5e5852;
+    --l-border: #d6d0c6;
+    --l-inner-border: #e0dad0;
+    --l-input-border: #beb6aa;
+    --l-accent: #7a2e2e;
+    --l-accent-hover: #662525;
+    --l-accent-fg: #fcfbf8;
+    --l-hl-bg: rgba(122, 46, 46, 0.13);
+    --l-hl-lit: rgba(122, 46, 46, 0.24);
+    --l-cite-bg: #f6ecec;
+    --l-cite-border: #dfc2c2;
+    --l-cite-text: #6b2525;
+    --l-stage-bg: radial-gradient(
+        ellipse at 18% 15%,
+        rgba(255, 255, 255, 0.82) 0%,
+        rgba(229, 222, 211, 0.45) 55%,
+        rgba(208, 199, 185, 0.65) 100%
+      ),
+      #e7e1d7;
+    --l-crease: linear-gradient(
+      90deg,
+      rgba(28, 25, 23, 0.085) 0%,
+      rgba(28, 25, 23, 0.03) 14%,
+      transparent 38%
+    );
+  }
+
+  .dark .landing-5c1 {
+    --l-bg: #141210;
+    --l-card: #1d1a17;
+    --l-rail: #191613;
+    --l-sidebar: #161311;
+    --l-tab-bg: #231f1b;
+    --l-active-item: #292420;
+    --l-ink: #f2ede4;
+    --l-muted: #aba296;
+    --l-border: #352f29;
+    --l-inner-border: #2c2722;
+    --l-input-border: #463e36;
+    --l-accent: #c7864d;
+    --l-accent-hover: #d3965f;
+    --l-accent-fg: #141210;
+    --l-hl-bg: rgba(199, 134, 77, 0.2);
+    --l-hl-lit: rgba(199, 134, 77, 0.34);
+    --l-cite-bg: #2a2119;
+    --l-cite-border: #684b30;
+    --l-cite-text: #e2ac79;
+    --l-stage-bg: radial-gradient(
+        circle at 16% 20%,
+        rgba(199, 134, 77, 0.14) 0%,
+        rgba(120, 76, 34, 0.06) 38%,
+        transparent 62%
+      ),
+      linear-gradient(180deg, #1b1714 0%, #14110e 100%);
+    --l-crease: linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.28) 0%,
+      rgba(0, 0, 0, 0.1) 16%,
+      transparent 40%
+    );
+  }
+
+  /* Spine-hinged forward notebook page turn (landing showcase & confined auth form stage) */
+  @keyframes folio-page-turn-out {
+    from {
+      opacity: 1;
+      transform: rotateY(0deg) translateX(0);
+    }
+    to {
+      opacity: 0;
+      transform: rotateY(-14deg) translateX(-10px);
+    }
+  }
+
+  @keyframes folio-page-turn-in {
+    from {
+      opacity: 0;
+      transform: rotateY(12deg) translateX(12px);
+    }
+    to {
+      opacity: 1;
+      transform: rotateY(0deg) translateX(0);
+    }
+  }
+
+  @keyframes folio-crease-sweep {
+    0% {
+      opacity: 0;
+      transform: translateX(65%);
+    }
+    40% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      transform: translateX(-15%);
+    }
+  }
+
+  @keyframes folio-cite-sweep {
+    from {
+      background-size: 0% 100%;
+    }
+    to {
+      background-size: 100% 100%;
+    }
+  }
+
+  .folio-page-stage {
+    perspective: 1200px;
+  }
+
+  .folio-page-leaf {
+    transform-origin: left center;
+    backface-visibility: hidden;
+  }
+
+  .folio-page-turning-out {
+    animation: folio-page-turn-out 160ms ease-in forwards;
+  }
+
+  .folio-page-turning-in {
+    animation: folio-page-turn-in 300ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .folio-crease-shadow {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    background: var(--l-crease);
+    z-index: 4;
+  }
+
+  .folio-turning .folio-crease-shadow {
+    animation: folio-crease-sweep 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .folio-cite-sweep {
+    background-image: linear-gradient(90deg, var(--l-hl-bg) 0%, var(--l-hl-bg) 100%);
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
+    animation: folio-cite-sweep 520ms cubic-bezier(0.16, 1, 0.3, 1) 120ms both;
+  }
+
+  .folio-cite-sweep.is-lit {
+    background-color: var(--l-hl-lit);
+    box-shadow: 0 0 0 1px var(--l-cite-border);
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .stagger-item,
     .sheet-settle,
@@ -723,6 +882,17 @@
     .popup-enter-bottom {
       animation: status-confirm 140ms ease both !important;
       transform: none !important;
+    }
+
+    .folio-page-turning-out,
+    .folio-page-turning-in {
+      animation: status-confirm 120ms ease both !important;
+      transform: none !important;
+    }
+
+    .folio-turning .folio-crease-shadow,
+    .folio-cite-sweep {
+      animation: none !important;
     }
 
     .specimen-ocr-sweep {

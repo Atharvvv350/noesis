@@ -77,26 +77,32 @@ export async function shouldUseCachedWebLlmInAutoMode(params: {
   return isWebLlmModelCachedOrLoaded(params.webLlmModelId);
 }
 
-/** Format an AI provider and optional local model name as a concise badge label. */
+const AI_PROVIDER_DISPLAY_NAMES: Record<string, string> = {
+  ollama: 'Ollama',
+  webllm: 'WebLLM',
+  gemini: 'Gemini',
+  claude: 'Claude',
+  openai: 'OpenAI',
+};
+
+/** Format an AI engine and specific model name as a concise attribution label. */
 export function formatAiProviderLabel(
   provider?: string | null,
   model?: string | null,
 ): string | null {
+  const cleanProvider = provider?.trim().toLowerCase();
+  if (!cleanProvider) return null;
+
+  const engineLabel = AI_PROVIDER_DISPLAY_NAMES[cleanProvider];
+  if (!engineLabel) return null;
+
   const cleanModel = model?.trim();
-  switch (provider) {
-    case 'ollama':
-      return cleanModel ? `Ollama · ${cleanModel}` : 'Ollama';
-    case 'webllm': {
-      const displayModel = cleanModel ? cleanModel.replace(/-q\d+f\d+_\d+-MLC$/i, '') : '';
-      return displayModel ? `WebLLM · ${displayModel}` : 'WebLLM';
-    }
-    case 'gemini':
-      return 'Gemini';
-    case 'claude':
-      return 'Claude';
-    case 'openai':
-      return 'OpenAI';
-    default:
-      return null;
-  }
+  if (!cleanModel) return engineLabel;
+
+  const displayModel =
+    cleanProvider === 'webllm'
+      ? cleanModel.replace(/-q\d+f\d+_\d+-MLC$/i, '')
+      : cleanModel;
+
+  return displayModel ? `${engineLabel} · ${displayModel}` : engineLabel;
 }

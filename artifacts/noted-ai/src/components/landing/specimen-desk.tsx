@@ -1,25 +1,84 @@
-import { useEffect, useState } from 'react';
-import { CheckCircle2, FileText, Sparkles, BookOpen, Globe, Pause, Play } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowRight } from 'lucide-react';
 import { handleTabKeyDown } from '@/components/landing/landing-primitives';
 
-type SpecimenStageId = 'ocr' | 'editor' | 'copilot';
-type CopilotMode = 'notebook' | 'web';
+type NoteSpecimenId = 'field' | 'thermo' | 'material' | 'excerpts';
 
-interface SpecimenStage {
-  id: SpecimenStageId;
-  label: string;
-  sourceName: string;
-  meta: string;
+interface NoteSpecimen {
+  id: NoteSpecimenId;
+  listLabel: string;
+  title: string;
+  before: string;
+  highlight: string;
+  after: string;
+  marginNote: string;
+  question: string;
+  replyLead: string;
+  replyEmphasis: string;
+  replyTail: string;
+  sourceLabel: string;
 }
 
-const STAGES: readonly SpecimenStage[] = [
-  { id: 'ocr', label: 'PDF & Scan OCR', sourceName: 'Lecture_04_Thermo.pdf', meta: '3p indexed' },
-  { id: 'editor', label: 'Folio Sheet', sourceName: 'Carnot Cycles', meta: 'Saved · Indexed' },
-  { id: 'copilot', label: 'Cited Copilot', sourceName: 'Notebook Search', meta: 'Strict citations' },
-];
+const SPECIMEN_IDS: readonly NoteSpecimenId[] = ['field', 'thermo', 'material', 'excerpts'];
 
-const STAGE_IDS: readonly SpecimenStageId[] = ['ocr', 'editor', 'copilot'];
-const COPILOT_MODES: readonly CopilotMode[] = ['notebook', 'web'];
+const SPECIMENS: readonly NoteSpecimen[] = [
+  {
+    id: 'field',
+    listLabel: 'Field Readings.pdf',
+    title: 'On Memory & Materiality',
+    before: 'Across 18 summer transects, ',
+    highlight: 'unshaded asphalt corridors retained 4.2°C higher nocturnal warmth than tree-canopied streets',
+    after: ' even four hours after sunset.',
+    marginNote: 'Margin note: double-check sensor readings in Appendix B before wrapping up the summary.',
+    question: 'How much warmer did unshaded asphalt stay after sunset?',
+    replyLead: 'Your notes record a ',
+    replyEmphasis: '4.2°C',
+    replyTail: ' temperature difference on unshaded asphalt four hours past sunset.',
+    sourceLabel: 'source: "Field Readings.pdf"',
+  },
+  {
+    id: 'thermo',
+    listLabel: 'Lecture 04 Notes.pdf',
+    title: 'Thermal Bounds — Lecture 04',
+    before: 'For any closed cycle between two reservoirs, ',
+    highlight: 'maximum efficiency depends strictly on the reservoir temperatures, never on the working fluid',
+    after: ' inside the engine.',
+    marginNote: 'Margin note: compare this ideal bound against real piston losses on page 7.',
+    question: 'Does the working fluid change the maximum efficiency bound?',
+    replyLead: 'No—your lecture notes state that maximum efficiency depends ',
+    replyEmphasis: 'only on the reservoir temperatures',
+    replyTail: '.',
+    sourceLabel: 'source: "Lecture 04 Notes.pdf"',
+  },
+  {
+    id: 'material',
+    listLabel: 'Material Study Notes',
+    title: 'Material Study Notes',
+    before: 'When comparing paper stocks for long reading sessions, ',
+    highlight: 'warm matte surfaces cut overhead glare without dulling dark ink contrast',
+    after: ' across desk lighting.',
+    marginNote: 'Margin note: keep line length comfortable so eyes track cleanly from line to line.',
+    question: 'Why choose matte paper over glossy stock?',
+    replyLead: 'Your study notes highlight that warm matte surfaces ',
+    replyEmphasis: 'cut glare while preserving ink contrast',
+    replyTail: '.',
+    sourceLabel: 'source: "Material Study Notes"',
+  },
+  {
+    id: 'excerpts',
+    listLabel: 'Highlighted Excerpts',
+    title: 'Highlighted Excerpts',
+    before: 'Before finishing a draft, ',
+    highlight: 'every factual claim should trace back to an exact page or saved excerpt',
+    after: ' rather than memory alone.',
+    marginNote: 'Margin note: verify page numbers on both imported PDFs.',
+    question: 'What is the rule for factual claims in drafts?',
+    replyLead: 'Your excerpts require every factual claim to ',
+    replyEmphasis: 'trace back to a saved page or excerpt',
+    replyTail: '.',
+    sourceLabel: 'source: "Highlighted Excerpts"',
+  },
+];
 
 function useReducedMotionPreference(): boolean {
   const [reduced, setReduced] = useState<boolean>(() =>
@@ -42,446 +101,222 @@ function useReducedMotionPreference(): boolean {
 
 export function SpecimenDesk() {
   const prefersReducedMotion = useReducedMotionPreference();
-  const [activeStage, setActiveStage] = useState<SpecimenStageId>('ocr');
-  const [isManuallyPaused, setIsManuallyPaused] = useState(false);
-  const [isHoveredOrFocused, setIsHoveredOrFocused] = useState(false);
-  const [isDocumentHidden, setIsDocumentHidden] = useState<boolean>(() =>
-    typeof document !== 'undefined' ? document.hidden : false,
-  );
-  const [showAiPreview, setShowAiPreview] = useState(true);
-  const [citationHighlighted, setCitationHighlighted] = useState(false);
-  const [copilotMode, setCopilotMode] = useState<CopilotMode>('notebook');
+  const [activeId, setActiveId] = useState<NoteSpecimenId>('field');
+  const [turnPhase, setTurnPhase] = useState<'idle' | 'out' | 'in'>('idle');
+  const [citationLit, setCitationLit] = useState(false);
+  const [sweepKey, setSweepKey] = useState(0);
+  const timersRef = useRef<number[]>([]);
 
-  useEffect(() => {
-    const handleVisibility = () => setIsDocumentHidden(document.hidden);
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => document.removeEventListener('visibilitychange', handleVisibility);
-  }, []);
+  const clearTurnTimers = () => {
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current = [];
+  };
 
-  const autoPlayPaused =
-    isManuallyPaused || isHoveredOrFocused || isDocumentHidden || prefersReducedMotion;
+  useEffect(() => () => clearTurnTimers(), []);
 
-  useEffect(() => {
-    if (autoPlayPaused) return;
-    const timer = window.setInterval(() => {
-      setActiveStage((prev) => {
-        if (prev === 'ocr') return 'editor';
-        if (prev === 'editor') return 'copilot';
-        return 'ocr';
-      });
-    }, 5200);
-    return () => window.clearInterval(timer);
-  }, [autoPlayPaused]);
+  const selectNote = (nextId: NoteSpecimenId) => {
+    if (nextId === activeId) return;
+    clearTurnTimers();
+    setCitationLit(false);
 
-  const handleSelectStage = (id: SpecimenStageId) => {
-    setActiveStage(id);
-    if (id !== 'copilot') {
-      setCitationHighlighted(false);
+    if (prefersReducedMotion) {
+      setActiveId(nextId);
+      setSweepKey((k) => k + 1);
+      return;
     }
+
+    setTurnPhase('out');
+    const outTimer = window.setTimeout(() => {
+      setActiveId(nextId);
+      setSweepKey((k) => k + 1);
+      setTurnPhase('in');
+      const inTimer = window.setTimeout(() => {
+        setTurnPhase('idle');
+      }, 310);
+      timersRef.current.push(inTimer);
+    }, 150);
+    timersRef.current.push(outTimer);
   };
 
-  const handleSelectStageManual = (id: SpecimenStageId) => {
-    setIsManuallyPaused(true);
-    handleSelectStage(id);
+  const handleTurnNext = () => {
+    const idx = SPECIMEN_IDS.indexOf(activeId);
+    const nextId = SPECIMEN_IDS[(idx + 1) % SPECIMEN_IDS.length];
+    selectNote(nextId);
   };
 
-  const currentStage = STAGES.find((s) => s.id === activeStage) ?? STAGES[0];
-  const activeTabId = `specimen-stage-tab-${activeStage}`;
-  const activePanelId = `specimen-stage-panel-${activeStage}`;
+  const current = SPECIMENS.find((item) => item.id === activeId) ?? SPECIMENS[0];
+  const isTurning = turnPhase !== 'idle';
 
   return (
-    <div
-      className="flex flex-col rounded-xl border border-border bg-card shadow overflow-hidden"
-      onMouseEnter={() => setIsHoveredOrFocused(true)}
-      onMouseLeave={() => setIsHoveredOrFocused(false)}
-      onFocusCapture={() => setIsHoveredOrFocused(true)}
-      onBlurCapture={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-          setIsHoveredOrFocused(false);
-        }
-      }}
-    >
-      {/* Top interactive stage bar */}
-      <div className="flex items-center justify-between gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 border-b border-border bg-muted/40">
+    <div className="grid grid-cols-1 md:grid-cols-[178px_minmax(0,1fr)_228px] xl:grid-cols-[194px_minmax(0,1fr)_248px] h-full bg-[var(--l-card)] text-[var(--l-ink)]">
+      {/* Left column: Notes & PDFs */}
+      <div className="bg-[var(--l-sidebar)] border-b md:border-b-0 md:border-r border-[var(--l-inner-border)] px-3.5 py-4 flex flex-col gap-3">
+        <div className="flex items-center justify-between px-1 text-[11px] font-semibold text-[var(--l-muted)]">
+          <span>Notes &amp; PDFs</span>
+          <span className="font-mono text-[10px] tabular-nums">4 items</span>
+        </div>
+
         <div
           role="tablist"
-          aria-label="Explore how Noesis works"
-          className="inline-flex min-w-0 max-w-full overflow-x-auto items-center gap-0.5 rounded-lg bg-muted p-1 border border-border/60"
+          aria-label="Sample notebook pages"
+          className="grid grid-cols-2 md:grid-cols-1 gap-1"
         >
-          {STAGES.map((stage) => {
-            const isActive = stage.id === activeStage;
+          {SPECIMENS.map((item) => {
+            const isActive = item.id === activeId;
             return (
               <button
-                key={stage.id}
-                id={`specimen-stage-tab-${stage.id}`}
+                key={item.id}
+                id={`specimen-note-tab-${item.id}`}
                 type="button"
                 role="tab"
                 aria-selected={isActive}
-                aria-controls={`specimen-stage-panel-${stage.id}`}
+                aria-controls="specimen-editor-panel"
                 tabIndex={isActive ? 0 : -1}
                 onKeyDown={(e) =>
-                  handleTabKeyDown(e, STAGE_IDS, activeStage, handleSelectStageManual, 'specimen-stage')
+                  handleTabKeyDown(e, SPECIMEN_IDS, activeId, selectNote, 'specimen-note')
                 }
-                onClick={() => handleSelectStageManual(stage.id)}
-                className={`relative min-h-10 sm:min-h-8 px-2 sm:px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                onClick={() => selectNote(item.id)}
+                className={`group w-full text-left rounded-[5px] px-2.5 py-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--l-accent)] ${
                   isActive
-                    ? 'bg-card text-foreground border border-border/70 shadow-2xs'
-                    : 'border border-transparent text-muted-foreground hover:text-foreground'
+                    ? 'bg-[var(--l-active-item)] text-[var(--l-ink)] font-medium'
+                    : 'text-[var(--l-muted)] hover:bg-[var(--l-active-item)]/60 hover:text-[var(--l-ink)]'
                 }`}
               >
-                <span>{stage.label}</span>
+                <span className="inline-flex items-center gap-2 min-w-0 transition-transform duration-150 ease-out group-hover:translate-x-0.5 motion-reduce:transform-none">
+                  <span
+                    aria-hidden="true"
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${
+                      isActive ? 'bg-[var(--l-accent)]' : 'bg-transparent'
+                    }`}
+                  />
+                  <span className="truncate">{item.listLabel}</span>
+                </span>
               </button>
             );
           })}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums ml-auto">
-          <div className="hidden xl:flex items-center gap-1.5 whitespace-nowrap">
-            <span className="font-mono text-xs truncate max-w-[165px]">{currentStage.sourceName}</span>
-            <span aria-hidden="true">·</span>
-            <span>{currentStage.meta}</span>
-          </div>
-
-          {!prefersReducedMotion && (
-            <button
-              type="button"
-              onClick={() => setIsManuallyPaused((prev) => !prev)}
-              aria-pressed={isManuallyPaused}
-              aria-label={isManuallyPaused ? 'Resume preview cycle' : 'Pause preview cycle'}
-              title={isManuallyPaused ? 'Resume preview' : 'Pause preview'}
-              className="inline-flex min-h-10 sm:min-h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {isManuallyPaused ? (
-                <>
-                  <Play className="w-3 h-3" aria-hidden="true" />
-                  <span className="hidden sm:inline">Play</span>
-                </>
-              ) : (
-                <>
-                  <Pause className="w-3 h-3" aria-hidden="true" />
-                  <span className="hidden sm:inline">Pause</span>
-                </>
-              )}
-            </button>
-          )}
+        <div className="hidden md:block mt-auto rounded-[5px] border border-dashed border-[var(--l-border)] px-2.5 py-2.5 text-center text-[11px] leading-snug text-[var(--l-muted)]">
+          Drop a PDF or photo to turn it into notes
         </div>
       </div>
 
-      {/* Specimen stage body — layout/style contained, expandable under 200% font zoom */}
-      <div className="relative p-4 sm:min-h-[372px] flex flex-col justify-between overflow-visible [contain:layout_style]">
-        {activeStage === 'ocr' && (
-          <div
-            key="ocr"
-            id={activePanelId}
-            role="tabpanel"
-            aria-labelledby={activeTabId}
-            className="flex-1 flex flex-col justify-between gap-3 sheet-settle"
-          >
-            <div className="grid grid-cols-1 sm:grid-cols-[0.92fr_1.08fr] gap-3 items-stretch flex-1 min-h-0">
-              {/* Scanned source page specimen */}
-              <div className="relative min-w-0 rounded-lg bg-muted/45 p-3 flex flex-col gap-2 overflow-hidden">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground">
-                    <FileText className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
-                    Page 2 · Scanned PDF
-                  </span>
-                  <span className="text-xs font-mono text-muted-foreground tabular-nums">2.4 MB</span>
-                </div>
+      {/* Center column: Turning Folio Editor */}
+      <div
+        className={`relative bg-[var(--l-card)] px-5 sm:px-7 py-4 sm:py-5 flex flex-col gap-3 overflow-hidden folio-page-stage ${
+          isTurning ? 'folio-turning' : ''
+        }`}
+      >
+        <div className="folio-crease-shadow" aria-hidden="true" />
 
-                {/* Pure-CSS GPU-composited OCR scan sweep constrained over the excerpt */}
-                {!prefersReducedMotion && !isManuallyPaused && !isDocumentHidden && (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none z-10 absolute inset-x-3 top-10 bottom-10 overflow-hidden"
-                  >
-                    <div className="h-full w-full specimen-ocr-sweep">
-                      <div className="h-px w-full bg-primary/60 shadow-[0_0_8px_hsl(var(--primary)/0.45)]" />
-                    </div>
-                  </div>
-                )}
-
-                {/* Flat inset paper excerpt without a 3rd nested card border */}
-                <div className="rounded-md bg-card/75 px-3 py-2 space-y-1.5">
-                  <p className="font-serif text-xs italic text-muted-foreground">
-                    § 4.2 Motive Power of Heat
-                  </p>
-                  <p className="font-serif text-sm leading-relaxed text-foreground/85">
-                    For any reversible cycle between reservoirs at T<sub>h</sub> and T<sub>c</sub>:
-                  </p>
-                  <p className="font-mono text-xs text-primary bg-primary/10 rounded px-2 py-1 w-fit tabular-nums">
-                    η<sub>max</sub> = 1 − T<sub>c</sub> / T<sub>h</sub>
-                  </p>
-                  <p className="text-xs text-muted-foreground italic">
-                    Margin note: compare Clausius (1850) on irreversible loss.
-                  </p>
-                </div>
-
-                <div className="mt-auto flex items-center justify-between text-xs text-muted-foreground pt-2 border-t border-border/70">
-                  <span>OCR extracted</span>
-                  <span className="font-medium text-primary">Ready in notes</span>
-                </div>
-              </div>
-
-              {/* Extracted editable note */}
-              <div className="min-w-0 rounded-lg bg-background/70 p-3 flex flex-col gap-2">
-                <div className="space-y-1.5">
-                  <p className="font-serif text-lg font-semibold leading-snug text-foreground">
-                    Carnot Cycles &amp; Thermal Bounds
-                  </p>
-                  <p className="font-serif text-sm sm:text-base leading-relaxed text-foreground/90">
-                    No heat engine operating between two reservoirs can exceed{' '}
-                    <mark
-                      data-highlight-color="yellow"
-                      className="folio-highlight rounded px-1 py-0.5 text-inherit"
-                    >
-                      the reversible efficiency bound fixed solely by reservoir temperatures
-                    </mark>
-                    —regardless of working fluid.
-                  </p>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    Key takeaway: raising T<sub>h</sub> or lowering sink temperature T<sub>c</sub> increases theoretical yield; friction keeps real engines below η<sub>max</sub>.
-                  </p>
-                  <div className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground max-w-full">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
-                    <span className="truncate">Source: Lecture_04_Thermo.pdf · p. 2</span>
-                  </div>
-                </div>
-
-                <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/70 text-xs text-muted-foreground">
-                  <span>Auto-indexed for cited search</span>
-                  <span className="font-mono text-foreground/80 tabular-nums">14 passages</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span>Supports PDF, PNG, JPG &amp; WEBP up to 10 MB</span>
-              <button
-                type="button"
-                onClick={() => handleSelectStageManual('editor')}
-                className="inline-flex min-h-10 sm:min-h-7 items-center text-primary font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1.5"
-              >
-                Next: Edit prose →
-              </button>
-            </div>
+        <div className="flex items-center justify-between border-b border-[var(--l-inner-border)] pb-2.5 text-[11.5px] text-[var(--l-muted)]">
+          <div className="flex items-center gap-3.5 font-medium select-none" aria-hidden="true">
+            <span>B</span>
+            <span className="italic">I</span>
+            <span className="underline">U</span>
+            <span>H1</span>
+            <span>Quote</span>
           </div>
-        )}
+          <span className="font-mono text-[10.5px] text-[var(--l-accent)]">Saved</span>
+        </div>
 
-        {activeStage === 'editor' && (
-          <div
-            key="editor"
-            id={activePanelId}
-            role="tabpanel"
-            aria-labelledby={activeTabId}
-            className="flex-1 flex flex-col justify-between gap-3 sheet-settle"
-          >
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-serif text-xl font-semibold text-foreground">
-                  Entropy &amp; Irreversible Mixing
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsManuallyPaused(true);
-                    setShowAiPreview((prev) => !prev);
-                  }}
-                  className="inline-flex min-h-10 sm:min-h-8 items-center gap-1.5 rounded-md border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-secondary-foreground hover:bg-secondary/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
-                  {showAiPreview ? 'Hide AI edit slip' : 'Try inline summarize'}
-                </button>
-              </div>
-
-              <p className="font-serif text-lg leading-relaxed text-foreground/90 max-w-[62ch]">
-                When a partition separating two ideal gases is removed,{' '}
-                <mark
-                  data-highlight-color="mint"
-                  className="folio-highlight rounded px-1 py-0.5 text-inherit"
-                >
-                  accessible microstates expand multiplicatively while total energy stays fixed
-                </mark>
-                , making spontaneous unmixing statistically impossible.
-              </p>
-
-              {showAiPreview && (
-                <div className="rounded-lg border border-primary/35 bg-primary/5 p-3 space-y-1.5 preview-enter">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="font-medium text-primary inline-flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                      Inline AI suggestion · Keep or discard
-                    </span>
-                    <span className="shrink-0 text-xs font-mono text-muted-foreground">Saved · Indexed</span>
-                  </div>
-                  <p className="text-xs text-foreground/90 leading-relaxed">
-                    Summary: Removing the barrier multiplies microstates at constant energy, driving irreversible mixing.
-                  </p>
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground pt-2 border-t border-border/70">
-              <span>Serif, sans &amp; mono modes · 5 paper highlighters</span>
-              <button
-                type="button"
-                onClick={() => handleSelectStageManual('copilot')}
-                className="inline-flex min-h-10 sm:min-h-7 items-center text-primary font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1.5"
-              >
-                Next: Ask Copilot →
-              </button>
-            </div>
-          </div>
-        )}
-
-        {activeStage === 'copilot' && (
-          <div
-            key="copilot"
-            id={activePanelId}
-            role="tabpanel"
-            aria-labelledby={activeTabId}
-            className="flex-1 flex flex-col justify-between gap-3 sheet-settle"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div
-                role="tablist"
-                aria-label="Choose Copilot answer mode"
-                className="inline-flex items-center gap-1 rounded-lg bg-muted p-0.5 border border-border/60"
-              >
-                <button
-                  id="copilot-mode-tab-notebook"
-                  type="button"
-                  role="tab"
-                  aria-selected={copilotMode === 'notebook'}
-                  aria-controls="copilot-mode-panel"
-                  tabIndex={copilotMode === 'notebook' ? 0 : -1}
-                  onKeyDown={(e) =>
-                    handleTabKeyDown(
-                      e,
-                      COPILOT_MODES,
-                      copilotMode,
-                      (mode) => {
-                        setIsManuallyPaused(true);
-                        setCopilotMode(mode);
-                      },
-                      'copilot-mode',
-                    )
-                  }
-                  onClick={() => {
-                    setIsManuallyPaused(true);
-                    setCopilotMode('notebook');
-                  }}
-                  className={`inline-flex min-h-10 sm:min-h-7 items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                    copilotMode === 'notebook'
-                      ? 'bg-card text-foreground shadow-2xs'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  <BookOpen className="w-3 h-3 text-primary" aria-hidden="true" />
-                  Notebook
-                </button>
-                <button
-                  id="copilot-mode-tab-web"
-                  type="button"
-                  role="tab"
-                  aria-selected={copilotMode === 'web'}
-                  aria-controls="copilot-mode-panel"
-                  tabIndex={copilotMode === 'web' ? 0 : -1}
-                  onKeyDown={(e) =>
-                    handleTabKeyDown(
-                      e,
-                      COPILOT_MODES,
-                      copilotMode,
-                      (mode) => {
-                        setIsManuallyPaused(true);
-                        setCopilotMode(mode);
-                      },
-                      'copilot-mode',
-                    )
-                  }
-                  onClick={() => {
-                    setIsManuallyPaused(true);
-                    setCopilotMode('web');
-                  }}
-                  className={`inline-flex min-h-10 sm:min-h-7 items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                    copilotMode === 'web'
-                      ? 'bg-card text-foreground shadow-2xs'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  <Globe className="w-3 h-3" aria-hidden="true" />
-                  Web &amp; General
-                </button>
-              </div>
-
-              <span className="text-xs font-mono text-muted-foreground">
-                {copilotMode === 'notebook' ? 'Private · Local or own key' : 'General AI · Web context'}
-              </span>
-            </div>
-
-            <div
-              id="copilot-mode-panel"
-              role="tabpanel"
-              aria-labelledby={`copilot-mode-tab-${copilotMode}`}
-              className="space-y-2.5 flex-1 flex flex-col justify-center"
+        <div
+          id="specimen-editor-panel"
+          role="tabpanel"
+          aria-labelledby={`specimen-note-tab-${activeId}`}
+          className={`flex-1 flex flex-col folio-page-leaf ${
+            turnPhase === 'out'
+              ? 'folio-page-turning-out'
+              : turnPhase === 'in'
+                ? 'folio-page-turning-in'
+                : ''
+          }`}
+        >
+          <h3 className="mt-1.5 mb-2 font-serif text-[23px] sm:text-[25px] font-semibold leading-tight tracking-[-0.015em] text-[var(--l-ink)]">
+            {current.title}
+          </h3>
+          <p className="font-serif text-[16px] sm:text-[16.5px] leading-[1.68] text-[var(--l-ink)]/95">
+            {current.before}
+            <span
+              key={`hl-${activeId}-${sweepKey}`}
+              className={`inline px-1 py-0.5 rounded-[3px] transition-colors duration-150 folio-cite-sweep ${
+                citationLit ? 'is-lit' : ''
+              }`}
             >
-              <div className="self-end rounded-lg border border-border bg-muted/60 px-3 py-1.5 text-xs text-foreground">
-                What limits a heat engine&apos;s maximum efficiency?
-              </div>
+              {current.highlight}
+            </span>
+            {current.after}
+          </p>
+          <p className="mt-2.5 font-serif text-[15.5px] sm:text-[16px] leading-[1.66] text-[var(--l-muted)]">
+            {current.marginNote}
+          </p>
+        </div>
 
-              <div className="rounded-lg bg-muted/45 p-3 space-y-2">
-                <p className="text-xs leading-relaxed text-foreground/90">
-                  {copilotMode === 'notebook' ? (
-                    'Per your lecture notes, efficiency cannot surpass the Carnot bound determined strictly by hot and cold reservoir temperatures—never the working fluid.'
-                  ) : (
-                    <>
-                      In classical thermodynamics, Carnot efficiency η = 1 − T<sub>c</sub> / T<sub>h</sub> sets the
-                      theoretical ceiling for any reversible engine operating between two heat reservoirs.
-                    </>
-                  )}
-                </p>
+        <div className="pt-2 flex justify-end">
+          <button
+            type="button"
+            onClick={handleTurnNext}
+            className="inline-flex min-h-9 sm:min-h-8 items-center gap-1.5 rounded-[5px] border border-[var(--l-inner-border)] bg-[var(--l-rail)] px-2.5 py-1 text-[11px] font-medium text-[var(--l-muted)] transition-colors hover:border-[var(--l-accent)] hover:bg-[var(--l-cite-bg)] hover:text-[var(--l-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--l-accent)]"
+          >
+            <span>Turn to next page</span>
+            <ArrowRight className="w-3 h-3" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
 
-                {copilotMode === 'notebook' && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsManuallyPaused(true);
-                        setCitationHighlighted((prev) => !prev);
-                      }}
-                      aria-expanded={citationHighlighted}
-                      className={`inline-flex min-h-10 sm:min-h-7 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                        citationHighlighted
-                          ? 'border-primary bg-primary/15 text-primary'
-                          : 'border-border bg-card text-muted-foreground hover:border-primary hover:text-foreground'
-                      }`}
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
-                      source: &ldquo;Carnot Cycles &amp; Thermal Bounds&rdquo;
-                    </button>
-                    <span className="text-xs text-muted-foreground">Click chip to inspect source</span>
-                  </div>
-                )}
-              </div>
+      {/* Right column: Notebook Assistant */}
+      <div className="bg-[var(--l-sidebar)] border-t md:border-t-0 md:border-l border-[var(--l-inner-border)] px-3.5 sm:px-4 py-4 flex flex-col gap-2.5">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-[var(--l-ink)]">Notebook Assistant</span>
+          <span className="rounded-full border border-[var(--l-inner-border)] bg-[var(--l-card)] px-2 py-0.5 text-[10px] text-[var(--l-muted)]">
+            Your notes
+          </span>
+        </div>
 
-              {citationHighlighted && copilotMode === 'notebook' && (
-                <div className="rounded-md border border-primary/40 bg-primary/10 px-3 py-2 font-serif text-xs text-foreground preview-enter">
-                  Matched passage: &ldquo;…the reversible efficiency bound fixed solely by reservoir temperatures.&rdquo;
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground pt-2 border-t border-border/70">
-              <span>Strictly grounded in Notebook mode</span>
-              <button
-                type="button"
-                onClick={() => handleSelectStageManual('ocr')}
-                className="inline-flex min-h-10 sm:min-h-7 items-center text-primary font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1.5"
-              >
-                Replay flow →
-              </button>
-            </div>
+        <div
+          className={`flex flex-col gap-2.5 flex-1 transition-opacity duration-150 ${
+            turnPhase === 'out' ? 'opacity-25' : 'opacity-100'
+          }`}
+        >
+          <div className="self-end max-w-[92%] rounded-[6px] bg-[var(--l-active-item)] px-2.5 py-2 text-xs leading-[1.45] text-[var(--l-ink)]">
+            {current.question}
           </div>
-        )}
+
+          <div className="rounded-[6px] border border-[var(--l-inner-border)] bg-[var(--l-card)] p-2.5 sm:p-3 flex flex-col gap-2 text-xs leading-[1.5] text-[var(--l-ink)]">
+            <span className="text-[10.5px] font-semibold text-[var(--l-muted)]">
+              From your notebook
+            </span>
+            <p>
+              {current.replyLead}
+              <strong className="font-semibold">{current.replyEmphasis}</strong>
+              {current.replyTail}
+            </p>
+            <button
+              type="button"
+              onMouseEnter={() => setCitationLit(true)}
+              onMouseLeave={() => setCitationLit(false)}
+              onFocus={() => setCitationLit(true)}
+              onBlur={() => setCitationLit(false)}
+              onClick={() => setCitationLit((prev) => !prev)}
+              aria-pressed={citationLit}
+              className={`inline-flex w-fit items-center rounded-full border px-2.5 py-1 text-[10.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--l-accent)] ${
+                citationLit
+                  ? 'border-[var(--l-accent)] bg-[var(--l-cite-bg)] text-[var(--l-cite-text)]'
+                  : 'border-[var(--l-cite-border)] bg-[var(--l-cite-bg)] text-[var(--l-cite-text)] hover:border-[var(--l-accent)]'
+              }`}
+            >
+              {current.sourceLabel}
+            </button>
+          </div>
+        </div>
+
+        <div
+          aria-hidden="true"
+          className="mt-auto rounded-[6px] border border-[var(--l-inner-border)] bg-[var(--l-card)] px-2.5 py-2 text-[11.5px] text-[var(--l-muted)] flex items-center justify-between"
+        >
+          <span>Ask your notes...</span>
+          <span className="font-semibold text-[var(--l-accent)]">&rarr;</span>
+        </div>
       </div>
     </div>
   );

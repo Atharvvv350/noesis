@@ -96,7 +96,7 @@ async function checkModelVisionBrowser(
         details?: { families?: unknown };
       } | null;
       if (Array.isArray(data?.capabilities)) {
-        return data.capabilities.includes('vision');
+        return data.capabilities.includes('vision') || isVisionCapableOllamaModel(modelName);
       }
       if (hasVisionFamily(data?.details?.families)) {
         return true;

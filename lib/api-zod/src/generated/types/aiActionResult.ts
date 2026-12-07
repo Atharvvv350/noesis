@@ -9,4 +9,5 @@
 export interface AiActionResult {
   result: string;
   provider: string;
+  model?: string;
 }

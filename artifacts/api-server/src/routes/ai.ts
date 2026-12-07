@@ -4,6 +4,7 @@ import OpenAI from "openai";
 import { requireAuth, type AuthenticatedRequest } from "../middlewares/auth.js";
 import { getDb } from "../lib/supabase.js";
 import {
+  AiProviderError,
   assessAiActionIntensity,
   assessChatIntensity,
   callClaudeMessages,
@@ -12,13 +13,16 @@ import {
   callOpenAIChat,
   CLAUDE_DEFAULT_MODEL,
   generateEmbedding,
+  getFallbackCloudProviders,
   getOllamaStatus,
   isEmbeddingCoolingDown,
+  isQuotaErrorMessage,
   isVisionCapableOllamaModel,
   normalizeAutoRoutingMode,
   normalizeOllamaBaseUrl,
   OPENAI_DEFAULT_MODEL,
   resolveOllamaModel,
+  resolveOllamaOcrModel,
   resolveUserAiKeys,
   selectCloudProvider,
   sha256,
@@ -32,7 +36,13 @@ import {
   type WebCitation,
 } from "../lib/ai-service.js";
 import { syncNoteEmbeddings } from "../lib/embedding-sync.js";
-import { rateLimit } from "../lib/rateLimit.js";
+import {
+  ApiKeyRateLimitError,
+  consumeApiKeyBudget,
+  estimateTextTokens,
+  rateLimit,
+  reconcileApiKeyTokens,
+} from "../lib/rateLimit.js";
 
 const router = Router();
 const upload = multer({
@@ -77,36 +87,97 @@ function optionalMultipartNone(req: Request, res: Response, next: NextFunction) 
   next();
 }
 
-function classifyAiError(err: unknown): { status: number; message: string } {
+interface ClassifiedAiError {
+  status: number;
+  code: string;
+  message: string;
+  retryAfterSeconds?: number;
+}
+
+function classifyAiError(err: unknown): ClassifiedAiError {
+  if (err instanceof ApiKeyRateLimitError) {
+    return {
+      status: err.status,
+      code: err.code,
+      message: err.message,
+      retryAfterSeconds: err.retryAfterSeconds,
+    };
+  }
+
+  if (err instanceof AiProviderError) {
+    return {
+      status: err.status,
+      code: err.code,
+      message: err.message,
+      ...(err.retryAfterSeconds ? { retryAfterSeconds: err.retryAfterSeconds } : {}),
+    };
+  }
+
+  // Handle OpenAI SDK APIError objects carrying `.status`
+  const sdkStatus =
+    typeof (err as { status?: unknown })?.status === "number"
+      ? (err as { status: number }).status
+      : undefined;
   const raw = err instanceof Error ? err.message : "AI service encountered an error.";
   const lower = raw.toLowerCase();
 
+  if (lower.includes("could not be decrypted") || lower.includes("key_decrypt_error")) {
+    return {
+      status: 400,
+      code: "KEY_DECRYPT_ERROR",
+      message: raw,
+    };
+  }
+
   if (
-    lower.includes("api key") ||
+    sdkStatus === 401 ||
+    lower.includes("api_key_invalid") ||
+    lower.includes("api key not valid") ||
     lower.includes("invalid_api_key") ||
-    lower.includes("authentication") ||
-    lower.includes("unauthorized") ||
-    lower.includes("permission denied") ||
-    lower.includes("401")
+    lower.includes("incorrect api key") ||
+    lower.includes("unauthorized")
   ) {
     return {
       status: 401,
+      code: "INVALID_API_KEY",
       message: `API key rejected by provider: ${raw}. Please check your key in Settings.`,
     };
   }
   if (
-    lower.includes("quota") ||
-    lower.includes("resource_exhausted") ||
-    lower.includes("rate") ||
-    lower.includes("billing") ||
-    lower.includes("429")
+    sdkStatus === 429 ||
+    isQuotaErrorMessage(raw) ||
+    lower.includes("too many requests")
   ) {
     return {
       status: 429,
-      message: "API quota or rate limit exceeded. Please add or update your BYOK key in Settings.",
+      code: "RATE_LIMIT_EXCEEDED",
+      message: "API quota or rate limit exceeded. Wait a moment or check your BYOK key in Settings.",
+      retryAfterSeconds: 60,
+    };
+  }
+  if (sdkStatus === 403 || lower.includes("permission denied") || lower.includes("permission_denied")) {
+    return {
+      status: 403,
+      code: "PERMISSION_DENIED",
+      message: `API access denied: ${raw}`,
+    };
+  }
+  if (sdkStatus === 404 || lower.includes("model not found") || lower.includes("no longer available")) {
+    return {
+      status: 404,
+      code: "MODEL_NOT_FOUND",
+      message: raw,
+    };
+  }
+  if (sdkStatus === 408 || sdkStatus === 504 || lower.includes("timed out")) {
+    return {
+      status: 504,
+      code: "TIMEOUT",
+      message: raw,
     };
   }
   if (
+    sdkStatus === 503 ||
     lower.includes("high demand") ||
     lower.includes("unavailable") ||
     lower.includes("overloaded") ||
@@ -114,17 +185,39 @@ function classifyAiError(err: unknown): { status: number; message: string } {
   ) {
     return {
       status: 503,
+      code: "SERVICE_UNAVAILABLE",
       message:
-        "Google Gemini is temporarily experiencing high demand (503). Please retry in a moment or switch AI engines.",
+        "AI provider is temporarily experiencing high demand (503). Please retry in a moment or switch AI engines.",
+      retryAfterSeconds: 15,
     };
   }
   if (lower.includes("cannot reach ollama") || lower.includes("econnrefused")) {
-    return { status: 503, message: raw };
+    return { status: 503, code: "SERVICE_UNAVAILABLE", message: raw };
   }
-  if (lower.includes("ollama model") && lower.includes("not installed")) {
-    return { status: 400, message: raw };
+  if (
+    sdkStatus === 400 ||
+    (lower.includes("ollama model") && lower.includes("not installed")) ||
+    lower.includes("bad request") ||
+    lower.includes("invalid argument")
+  ) {
+    return { status: 400, code: "INVALID_REQUEST", message: raw };
   }
-  return { status: 500, message: raw };
+  if (sdkStatus && sdkStatus >= 500) {
+    return { status: 502, code: "UPSTREAM_ERROR", message: raw };
+  }
+  return { status: 500, code: "INTERNAL_ERROR", message: raw };
+}
+
+function sendClassifiedErrorResponse(res: Response, err: unknown, prefix?: string): void {
+  const classified = classifyAiError(err);
+  if (classified.retryAfterSeconds) {
+    res.setHeader("Retry-After", String(classified.retryAfterSeconds));
+  }
+  res.status(classified.status).json({
+    error: prefix ? `${prefix}${classified.message}` : classified.message,
+    code: classified.code,
+    ...(classified.retryAfterSeconds ? { retryAfterSeconds: classified.retryAfterSeconds } : {}),
+  });
 }
 
 interface EffectiveProviderResolution {
@@ -140,40 +233,61 @@ function resolveExplicitLockedProvider(
   if (candidate === "ollama") return "ollama";
   if (candidate === "gemini") {
     if (keys.geminiDecryptError) {
-      throw new Error(
-        "Your saved Gemini API key could not be decrypted. Please re-enter and save your Gemini key in Settings.",
-      );
+      throw new AiProviderError({
+        status: 400,
+        code: "KEY_DECRYPT_ERROR",
+        provider: "gemini",
+        message:
+          "Your saved Gemini API key could not be decrypted. Please re-enter and save your Gemini key in Settings.",
+      });
     }
     if (!keys.geminiKey) {
-      throw new Error(
-        "No Gemini API key is configured. Add a Gemini key in Settings or switch AI engines.",
-      );
+      throw new AiProviderError({
+        status: 400,
+        code: "MISSING_PROVIDER_KEY",
+        provider: "gemini",
+        message: "No Gemini API key is configured. Add a Gemini key in Settings or switch AI engines.",
+      });
     }
     return "gemini";
   }
   if (candidate === "openai") {
     if (keys.openaiDecryptError) {
-      throw new Error(
-        "Your saved OpenAI API key could not be decrypted. Please re-enter and save your OpenAI key in Settings.",
-      );
+      throw new AiProviderError({
+        status: 400,
+        code: "KEY_DECRYPT_ERROR",
+        provider: "openai",
+        message:
+          "Your saved OpenAI API key could not be decrypted. Please re-enter and save your OpenAI key in Settings.",
+      });
     }
     if (!keys.openaiKey) {
-      throw new Error(
-        "No OpenAI API key is configured. Add an OpenAI key in Settings or switch AI engines.",
-      );
+      throw new AiProviderError({
+        status: 400,
+        code: "MISSING_PROVIDER_KEY",
+        provider: "openai",
+        message: "No OpenAI API key is configured. Add an OpenAI key in Settings or switch AI engines.",
+      });
     }
     return "openai";
   }
   if (candidate === "claude") {
     if (keys.claudeDecryptError) {
-      throw new Error(
-        "Your saved Claude API key could not be decrypted. Please re-enter and save your Claude key in Settings.",
-      );
+      throw new AiProviderError({
+        status: 400,
+        code: "KEY_DECRYPT_ERROR",
+        provider: "claude",
+        message:
+          "Your saved Claude API key could not be decrypted. Please re-enter and save your Claude key in Settings.",
+      });
     }
     if (!keys.claudeKey) {
-      throw new Error(
-        "No Claude API key is configured. Add a Claude key in Settings or switch AI engines.",
-      );
+      throw new AiProviderError({
+        status: 400,
+        code: "MISSING_PROVIDER_KEY",
+        provider: "claude",
+        message: "No Claude API key is configured. Add a Claude key in Settings or switch AI engines.",
+      });
     }
     return "claude";
   }
@@ -206,19 +320,15 @@ async function resolveEffectiveProvider(
   const intensity = options?.intensity ?? "high";
   const cloudProvider = selectCloudProvider(keys);
 
-  if (keys.geminiDecryptError && !cloudProvider && intensity === "high") {
-    throw new Error(
-      "Your saved Gemini API key could not be decrypted. Please re-enter and save your Gemini key in Settings.",
-    );
-  }
-
   // Under Auto: Smart Hybrid, route low-intensity tasks to running local Ollama first
   if (routingMode === "smart_hybrid" && intensity === "low") {
     const ollamaStatus = await getOllamaStatus(ollamaBaseUrl);
     if (ollamaStatus.available) {
       return { provider: "ollama", isAutoMode: true, autoSwitchedToLocal: true };
     }
-    return { provider: cloudProvider, isAutoMode: true, autoSwitchedToLocal: false };
+    if (cloudProvider) {
+      return { provider: cloudProvider, isAutoMode: true, autoSwitchedToLocal: false };
+    }
   }
 
   if (cloudProvider) {
@@ -226,8 +336,36 @@ async function resolveEffectiveProvider(
   }
 
   const ollamaStatus = await getOllamaStatus(ollamaBaseUrl);
+  if (ollamaStatus.available) {
+    return {
+      provider: "ollama",
+      isAutoMode: true,
+      autoSwitchedToLocal: false,
+    };
+  }
+
+  if (keys.geminiDecryptError || keys.openaiDecryptError || keys.claudeDecryptError) {
+    const brokenProvider: AiProvider = keys.geminiDecryptError
+      ? "gemini"
+      : keys.openaiDecryptError
+        ? "openai"
+        : "claude";
+    const label =
+      brokenProvider === "gemini"
+        ? "Gemini"
+        : brokenProvider === "openai"
+          ? "OpenAI"
+          : "Claude";
+    throw new AiProviderError({
+      status: 400,
+      code: "KEY_DECRYPT_ERROR",
+      provider: brokenProvider,
+      message: `Your saved ${label} API key could not be decrypted. Paste and save it once in Settings (no need to remove it first).`,
+    });
+  }
+
   return {
-    provider: ollamaStatus.available ? "ollama" : null,
+    provider: null,
     isAutoMode: true,
     autoSwitchedToLocal: false,
   };
@@ -240,10 +378,10 @@ async function runEditorActionWithProvider(params: {
   ollamaModel?: string;
   systemPrompt: string;
   userPrompt: string;
-}): Promise<string> {
+}): Promise<{ text: string; model?: string }> {
   const { provider, keys, ollamaBaseUrl, ollamaModel, systemPrompt, userPrompt } = params;
   if (provider === "ollama") {
-    return callOllamaChat({
+    const text = await callOllamaChat({
       baseUrl: ollamaBaseUrl,
       model: ollamaModel,
       messages: [
@@ -251,6 +389,7 @@ async function runEditorActionWithProvider(params: {
         { role: "user", content: userPrompt },
       ],
     });
+    return { text, model: ollamaModel };
   }
   if (provider === "gemini" && keys.geminiKey) {
     const resp = await callGeminiGenerateContent({
@@ -260,10 +399,10 @@ async function runEditorActionWithProvider(params: {
       maxOutputTokens: 1500,
       disableThinking: true,
     });
-    return resp.text;
+    return { text: resp.text, model: resp.model };
   }
   if (provider === "openai" && keys.openaiKey) {
-    return callOpenAIChat({
+    const text = await callOpenAIChat({
       apiKey: keys.openaiKey,
       messages: [
         { role: "system", content: systemPrompt },
@@ -271,16 +410,23 @@ async function runEditorActionWithProvider(params: {
       ],
       maxTokens: 1500,
     });
+    return { text, model: OPENAI_DEFAULT_MODEL };
   }
   if (provider === "claude" && keys.claudeKey) {
-    return callClaudeMessages({
+    const text = await callClaudeMessages({
       apiKey: keys.claudeKey,
       systemPrompt,
       messages: [{ role: "user", content: userPrompt }],
       maxTokens: 1500,
     });
+    return { text, model: CLAUDE_DEFAULT_MODEL };
   }
-  throw new Error(`Provider ${provider} is not configured`);
+  throw new AiProviderError({
+    status: 400,
+    code: "MISSING_PROVIDER_KEY",
+    provider,
+    message: `Provider ${provider} is not configured.`,
+  });
 }
 
 async function runChatStreamWithProvider(params: {
@@ -295,6 +441,7 @@ async function runChatStreamWithProvider(params: {
   signal: AbortSignal;
   onToken: (text: string) => void;
   onWebCitations: (citations: WebCitation[]) => void;
+  onModelResolved?: (model: string) => void;
 }): Promise<void> {
   const {
     provider,
@@ -308,9 +455,11 @@ async function runChatStreamWithProvider(params: {
     signal,
     onToken,
     onWebCitations,
+    onModelResolved,
   } = params;
 
   if (provider === "ollama") {
+    if (ollamaModel) onModelResolved?.(ollamaModel);
     await streamOllamaChat({
       baseUrl: ollamaBaseUrl,
       model: ollamaModel,
@@ -342,11 +491,13 @@ async function runChatStreamWithProvider(params: {
       signal,
       onToken,
       onWebCitations,
+      onModelResolved,
     });
     return;
   }
 
   if (provider === "claude" && keys.claudeKey) {
+    onModelResolved?.(CLAUDE_DEFAULT_MODEL);
     await streamClaudeMessages({
       apiKey: keys.claudeKey,
       systemPrompt,
@@ -354,39 +505,72 @@ async function runChatStreamWithProvider(params: {
       maxTokens: mode === "notebook" ? 1200 : 1500,
       signal,
       onToken,
+      onModelResolved,
     });
     return;
   }
 
   if (keys.openaiKey) {
-    const client = new OpenAI({ apiKey: keys.openaiKey });
-    const stream = await client.chat.completions.create(
-      {
-        model: OPENAI_DEFAULT_MODEL,
-        messages: [
-          { role: "system", content: systemPrompt },
-          ...recentHistory,
-          { role: "user", content: message },
-        ],
-        stream: true,
-        max_tokens: mode === "notebook" ? 1200 : 1500,
-      },
-      { signal },
-    );
+    const maxTokens = mode === "notebook" ? 1200 : 1500;
+    const estimatedInputTokens =
+      estimateTextTokens(systemPrompt) +
+      estimateTextTokens(recentHistory.map((m) => m.content).join("\n")) +
+      estimateTextTokens(message);
+    const receipt = consumeApiKeyBudget({
+      provider: "openai",
+      apiKey: keys.openaiKey,
+      estimatedInputTokens,
+      reservedOutputTokens: maxTokens,
+    });
+    onModelResolved?.(OPENAI_DEFAULT_MODEL);
 
-    for await (const chunk of stream) {
-      const content = chunk.choices[0]?.delta?.content;
-      if (content) {
-        onToken(content);
+    let totalTokens: number | undefined;
+    try {
+      const client = new OpenAI({ apiKey: keys.openaiKey });
+      const stream = await client.chat.completions.create(
+        {
+          model: OPENAI_DEFAULT_MODEL,
+          messages: [
+            { role: "system", content: systemPrompt },
+            ...recentHistory,
+            { role: "user", content: message },
+          ],
+          stream: true,
+          stream_options: { include_usage: true },
+          max_tokens: maxTokens,
+        },
+        { signal },
+      );
+
+      for await (const chunk of stream) {
+        if (typeof chunk.usage?.total_tokens === "number") {
+          totalTokens = chunk.usage.total_tokens;
+        }
+        const content = chunk.choices[0]?.delta?.content;
+        if (content) {
+          onToken(content);
+        }
+      }
+    } finally {
+      if (typeof totalTokens === "number") {
+        reconcileApiKeyTokens(receipt.keyId, receipt.reservedTokens, totalTokens);
       }
     }
+    return;
   }
+
+  throw new AiProviderError({
+    status: 400,
+    code: "MISSING_PROVIDER_KEY",
+    provider,
+    message: `Provider ${provider} is not configured.`,
+  });
 }
 
 // ── Embed Note (Batch + Chunk-Hash Diffing) ─────────────────────────────────
 
 /** POST /api/notes/:noteId/embed — generate/refresh vector embeddings */
-router.post("/notes/:noteId/embed", requireAuth, async (req, res) => {
+router.post("/notes/:noteId/embed", requireAuth, aiRateLimit, async (req, res) => {
   const authReq = req as AuthenticatedRequest;
   const { userId } = authReq;
   const noteId = String(req.params.noteId);
@@ -415,8 +599,7 @@ router.post("/notes/:noteId/embed", requireAuth, async (req, res) => {
     });
     res.json(result);
   } catch (err: unknown) {
-    const { status, message } = classifyAiError(err);
-    res.status(status).json({ error: `Embedding failed: ${message}` });
+    sendClassifiedErrorResponse(res, err, "Embedding failed: ");
   }
 });
 
@@ -494,6 +677,7 @@ router.post("/ocr", requireAuth, aiRateLimit, optionalMultipartNone, async (req,
       provider?: string;
       ollama_base_url?: string;
       ollama_model?: string;
+      ollama_ocr_model?: string;
     };
 
     if (bodyOpts.provider === "webllm") {
@@ -520,6 +704,15 @@ router.post("/ocr", requireAuth, aiRateLimit, optionalMultipartNone, async (req,
     }
 
     let ocrProvider: AiProvider = effectiveProvider;
+    const requestedOllamaOcrModel = bodyOpts.ollama_ocr_model?.trim();
+
+    if (isAutoMode && mime_type !== "application/pdf" && requestedOllamaOcrModel) {
+      const probe = await getOllamaStatus(bodyOpts.ollama_base_url);
+      if (probe.available) {
+        ocrProvider = "ollama";
+      }
+    }
+
     if (ocrProvider === "openai" && mime_type === "application/pdf") {
       if (isAutoMode && keys.geminiKey) {
         ocrProvider = "gemini";
@@ -536,39 +729,40 @@ router.post("/ocr", requireAuth, aiRateLimit, optionalMultipartNone, async (req,
 
     let text = "";
 
-    if (ocrProvider === "ollama") {
-      if (mime_type === "application/pdf") {
-        res.status(400).json({
-          error:
-            "Local Ollama does not support PDF OCR. Upload an image (PNG, JPG, WebP) with a vision model, or switch to Gemini or Claude.",
-        });
-        return;
-      }
-
+    const runOllamaOcr = async () => {
       const ollamaStatus = await getOllamaStatus(bodyOpts.ollama_base_url);
       if (!ollamaStatus.available) {
-        res.status(503).json({
-          error:
+        throw new AiProviderError({
+          status: 503,
+          code: "SERVICE_UNAVAILABLE",
+          provider: "ollama",
+          message:
             ollamaStatus.error ||
             "Cannot reach local Ollama. Start Ollama with a vision model or switch AI engines in Settings.",
         });
-        return;
       }
 
       const resolvedBaseUrl = normalizeOllamaBaseUrl(bodyOpts.ollama_base_url);
-      const activeOllamaModel = await resolveOllamaModel(resolvedBaseUrl, bodyOpts.ollama_model);
+      const activeOllamaModel = await resolveOllamaOcrModel(
+        resolvedBaseUrl,
+        bodyOpts.ollama_ocr_model,
+        bodyOpts.ollama_model,
+      );
       const modelSupportsVision =
         ollamaStatus.visionModels.includes(activeOllamaModel) ||
         isVisionCapableOllamaModel(activeOllamaModel);
 
       if (!modelSupportsVision) {
-        res.status(400).json({
-          error: `Ollama model "${activeOllamaModel}" does not support image parsing. Pull a vision model (such as llama3.2-vision, llava, or qwen2.5vl) or switch AI engine in Settings.`,
+        throw new AiProviderError({
+          status: 400,
+          code: "INVALID_REQUEST",
+          provider: "ollama",
+          model: activeOllamaModel,
+          message: `Ollama model "${activeOllamaModel}" does not support image parsing. Select an OCR/vision model (such as lightonocr, llama3.2-vision, or llava) in Settings or switch AI engine.`,
         });
-        return;
       }
 
-      text = await callOllamaChat({
+      return callOllamaChat({
         baseUrl: bodyOpts.ollama_base_url,
         model: activeOllamaModel,
         messages: [
@@ -579,7 +773,30 @@ router.post("/ocr", requireAuth, aiRateLimit, optionalMultipartNone, async (req,
           },
         ],
       });
-    } else if (ocrProvider === "gemini" && keys.geminiKey) {
+    };
+
+    if (ocrProvider === "ollama") {
+      if (mime_type === "application/pdf") {
+        res.status(400).json({
+          error:
+            "Local Ollama does not support PDF OCR. Upload an image (PNG, JPG, WebP) with a vision model, or switch to Gemini or Claude.",
+        });
+        return;
+      }
+
+      try {
+        text = await runOllamaOcr();
+      } catch (ollamaErr) {
+        const cloudFallback = isAutoMode ? selectCloudProvider(keys) : null;
+        if (!cloudFallback) {
+          throw ollamaErr;
+        }
+        ocrProvider = cloudFallback;
+      }
+    }
+
+    if (ocrProvider !== "ollama") {
+      if (ocrProvider === "gemini" && keys.geminiKey) {
       const result = await callGeminiGenerateContent({
         apiKey: keys.geminiKey,
         contents: [
@@ -601,24 +818,38 @@ router.post("/ocr", requireAuth, aiRateLimit, optionalMultipartNone, async (req,
       });
       text = result.text;
     } else if (ocrProvider === "openai" && keys.openaiKey) {
-      const client = new OpenAI({ apiKey: keys.openaiKey });
-      const resp = await client.chat.completions.create({
-        model: OPENAI_DEFAULT_MODEL,
-        messages: [
-          {
-            role: "user",
-            content: [
-              { type: "text", text: OCR_PROMPT },
-              {
-                type: "image_url",
-                image_url: { url: `data:${mime_type};base64,${image_base64}` },
-              },
-            ],
-          },
-        ],
-        max_tokens: 4096,
+      const receipt = consumeApiKeyBudget({
+        provider: "openai",
+        apiKey: keys.openaiKey,
+        estimatedInputTokens: estimateTextTokens(OCR_PROMPT) + 1500,
+        reservedOutputTokens: 4096,
       });
-      text = resp.choices[0]?.message?.content ?? "";
+      let actualTokens: number | undefined;
+      try {
+        const client = new OpenAI({ apiKey: keys.openaiKey });
+        const resp = await client.chat.completions.create({
+          model: OPENAI_DEFAULT_MODEL,
+          messages: [
+            {
+              role: "user",
+              content: [
+                { type: "text", text: OCR_PROMPT },
+                {
+                  type: "image_url",
+                  image_url: { url: `data:${mime_type};base64,${image_base64}` },
+                },
+              ],
+            },
+          ],
+          max_tokens: 4096,
+        });
+        actualTokens = resp.usage?.total_tokens;
+        text = resp.choices[0]?.message?.content ?? "";
+      } finally {
+        if (typeof actualTokens === "number") {
+          reconcileApiKeyTokens(receipt.keyId, receipt.reservedTokens, actualTokens);
+        }
+      }
     } else if (ocrProvider === "claude" && keys.claudeKey) {
       const mediaBlock =
         mime_type === "application/pdf"
@@ -639,37 +870,62 @@ router.post("/ocr", requireAuth, aiRateLimit, optionalMultipartNone, async (req,
               },
             };
 
-      const resp = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": keys.claudeKey,
-          "anthropic-version": "2023-06-01",
-        },
-        body: JSON.stringify({
-          model: CLAUDE_DEFAULT_MODEL,
-          max_tokens: 4096,
-          messages: [
-            {
-              role: "user",
-              content: [mediaBlock, { type: "text", text: OCR_PROMPT }],
-            },
-          ],
-        }),
+      const receipt = consumeApiKeyBudget({
+        provider: "claude",
+        apiKey: keys.claudeKey,
+        estimatedInputTokens: estimateTextTokens(OCR_PROMPT) + 1800,
+        reservedOutputTokens: 4096,
       });
-      const payload = (await resp.json().catch(() => null)) as any;
-      if (!resp.ok) {
-        throw new Error(payload?.error?.message ?? `Claude OCR failed (${resp.status})`);
+      let actualTokens: number | undefined;
+      try {
+        const resp = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-key": keys.claudeKey,
+            "anthropic-version": "2023-06-01",
+          },
+          body: JSON.stringify({
+            model: CLAUDE_DEFAULT_MODEL,
+            max_tokens: 4096,
+            messages: [
+              {
+                role: "user",
+                content: [mediaBlock, { type: "text", text: OCR_PROMPT }],
+              },
+            ],
+          }),
+        });
+        const payload = (await resp.json().catch(() => null)) as any;
+        if (!resp.ok) {
+          throw new AiProviderError({
+            status: resp.status,
+            code: resp.status === 429 ? "RATE_LIMIT_EXCEEDED" : "UPSTREAM_ERROR",
+            provider: "claude",
+            model: CLAUDE_DEFAULT_MODEL,
+            message: payload?.error?.message ?? `Claude OCR failed (${resp.status})`,
+          });
+        }
+        if (payload?.usage) {
+          actualTokens =
+            (payload.usage.input_tokens ?? 0) + (payload.usage.output_tokens ?? 0);
+        }
+        text = (payload?.content ?? [])
+          .filter((b: any) => b?.type === "text")
+          .map((b: any) => b.text ?? "")
+          .join("");
+      } finally {
+        if (typeof actualTokens === "number") {
+          reconcileApiKeyTokens(receipt.keyId, receipt.reservedTokens, actualTokens);
+        }
       }
-      text = (payload?.content ?? [])
-        .filter((b: any) => b?.type === "text")
-        .map((b: any) => b.text ?? "")
-        .join("");
     } else {
       res.status(400).json({
         error: "PDF OCR requires a Gemini or Claude API key. Please add one in Settings.",
+        code: "MISSING_PROVIDER_KEY",
       });
       return;
+    }
     }
 
     const trimmedText = text.trim();
@@ -680,8 +936,7 @@ router.post("/ocr", requireAuth, aiRateLimit, optionalMultipartNone, async (req,
     res.json({ text: trimmedText, file_hash: fileHash, cached: false });
   } catch (err: unknown) {
     req.log?.error({ err }, "OCR error");
-    const { status, message } = classifyAiError(err);
-    res.status(status).json({ error: message });
+    sendClassifiedErrorResponse(res, err);
   }
 });
 
@@ -950,7 +1205,7 @@ router.post("/ai/action", requireAuth, aiRateLimit, async (req, res) => {
     let result = "";
 
     try {
-      result = await runEditorActionWithProvider({
+      const actionOutput = await runEditorActionWithProvider({
         provider,
         keys,
         ollamaBaseUrl: ollama_base_url,
@@ -958,26 +1213,52 @@ router.post("/ai/action", requireAuth, aiRateLimit, async (req, res) => {
         systemPrompt,
         userPrompt,
       });
+      result = actionOutput.text;
+      if (actionOutput.model) {
+        model = actionOutput.model;
+      }
     } catch (primaryErr) {
-      const cloudFallback =
-        resolution.isAutoMode && provider === "ollama" ? selectCloudProvider(keys) : null;
-      if (!cloudFallback) {
+      const classifiedPrimary = classifyAiError(primaryErr);
+      const canFallback =
+        resolution.isAutoMode &&
+        (provider === "ollama" ||
+          [404, 429, 502, 503, 504].includes(classifiedPrimary.status));
+      const fallbackProviders = canFallback ? getFallbackCloudProviders(keys, provider) : [];
+      if (fallbackProviders.length === 0) {
         throw primaryErr;
       }
-      req.log?.warn(
-        { err: primaryErr, cloudFallback },
-        "Smart Hybrid Ollama action failed; falling back to cloud provider",
-      );
-      provider = cloudFallback;
-      model = undefined;
-      result = await runEditorActionWithProvider({
-        provider,
-        keys,
-        ollamaBaseUrl: ollama_base_url,
-        ollamaModel: ollama_model,
-        systemPrompt,
-        userPrompt,
-      });
+
+      let lastErr: unknown = primaryErr;
+      let succeeded = false;
+      for (const fallbackProvider of fallbackProviders) {
+        req.log?.warn(
+          { err: lastErr, failedProvider: provider, fallbackProvider },
+          "Auto-mode AI action provider failed; falling back to next cloud provider",
+        );
+        try {
+          provider = fallbackProvider;
+          model = undefined;
+          const actionOutput = await runEditorActionWithProvider({
+            provider,
+            keys,
+            ollamaBaseUrl: ollama_base_url,
+            ollamaModel: ollama_model,
+            systemPrompt,
+            userPrompt,
+          });
+          result = actionOutput.text;
+          if (actionOutput.model) {
+            model = actionOutput.model;
+          }
+          succeeded = true;
+          break;
+        } catch (fallbackErr) {
+          lastErr = fallbackErr;
+        }
+      }
+      if (!succeeded) {
+        throw lastErr;
+      }
     }
 
     if (result) {
@@ -1003,8 +1284,7 @@ router.post("/ai/action", requireAuth, aiRateLimit, async (req, res) => {
 
     res.json({ result, provider, ...(model ? { model } : {}), cached: false });
   } catch (err: unknown) {
-    const { status, message } = classifyAiError(err);
-    res.status(status).json({ error: message });
+    sendClassifiedErrorResponse(res, err);
   }
 });
 
@@ -1530,6 +1810,20 @@ router.post("/chat", requireAuth, aiRateLimit, async (req, res) => {
       streamedAnswer += chunk;
       emitToken(chunk);
     };
+    const emitResolvedModel = (resolved: string) => {
+      const clean = resolved.trim();
+      if (!clean || clean === model) return;
+      model = clean;
+      if (!res.writableEnded) {
+        res.write(
+          `data: ${JSON.stringify({
+            type: "meta",
+            provider,
+            model: clean,
+          })}\n\n`,
+        );
+      }
+    };
 
     try {
       await runChatStreamWithProvider({
@@ -1544,47 +1838,67 @@ router.post("/chat", requireAuth, aiRateLimit, async (req, res) => {
         signal: abortController.signal,
         onToken: collectAndEmitToken,
         onWebCitations: emitWebCitations,
+        onModelResolved: emitResolvedModel,
       });
     } catch (primaryErr) {
-      const cloudFallback =
+      const classifiedPrimary = classifyAiError(primaryErr);
+      const canFallback =
         !hasEmittedToken &&
         !timedOut &&
         !abortController.signal.aborted &&
         resolution.isAutoMode &&
-        provider === "ollama"
-          ? selectCloudProvider(keys)
-          : null;
-      if (!cloudFallback) {
+        (provider === "ollama" ||
+          [404, 429, 502, 503, 504].includes(classifiedPrimary.status));
+      const fallbackProviders = canFallback ? getFallbackCloudProviders(keys, provider) : [];
+      if (fallbackProviders.length === 0) {
         throw primaryErr;
       }
-      req.log?.warn(
-        { err: primaryErr, cloudFallback },
-        "Smart Hybrid Ollama chat failed before first token; falling back to cloud provider",
-      );
-      provider = cloudFallback;
-      model = undefined;
-      if (!res.writableEnded) {
-        res.write(
-          `data: ${JSON.stringify({
-            type: "meta",
-            provider,
-            autoSwitchedToLocal: false,
-          })}\n\n`,
+
+      let lastErr: unknown = primaryErr;
+      let succeeded = false;
+      for (const fallbackProvider of fallbackProviders) {
+        req.log?.warn(
+          { err: lastErr, failedProvider: provider, fallbackProvider },
+          "Auto-mode chat failed before first token; falling back to next cloud provider",
         );
+        provider = fallbackProvider;
+        model = undefined;
+        if (!res.writableEnded) {
+          res.write(
+            `data: ${JSON.stringify({
+              type: "meta",
+              provider,
+              autoSwitchedToLocal: false,
+            })}\n\n`,
+          );
+        }
+        try {
+          await runChatStreamWithProvider({
+            provider,
+            keys,
+            ollamaBaseUrl: ollama_base_url,
+            ollamaModel: ollama_model,
+            systemPrompt,
+            recentHistory,
+            message,
+            mode,
+            signal: abortController.signal,
+            onToken: collectAndEmitToken,
+            onWebCitations: emitWebCitations,
+            onModelResolved: emitResolvedModel,
+          });
+          succeeded = true;
+          break;
+        } catch (fallbackErr) {
+          lastErr = fallbackErr;
+          if (hasEmittedToken || timedOut || abortController.signal.aborted) {
+            throw fallbackErr;
+          }
+        }
       }
-      await runChatStreamWithProvider({
-        provider,
-        keys,
-        ollamaBaseUrl: ollama_base_url,
-        ollamaModel: ollama_model,
-        systemPrompt,
-        recentHistory,
-        message,
-        mode,
-        signal: abortController.signal,
-        onToken: collectAndEmitToken,
-        onWebCitations: emitWebCitations,
-      });
+      if (!succeeded) {
+        throw lastErr;
+      }
     }
 
     clearStreamTimer();
@@ -1602,7 +1916,12 @@ router.post("/chat", requireAuth, aiRateLimit, async (req, res) => {
     if (!res.writableEnded) {
       if (!hasEmittedToken && !timedOut && !abortController.signal.aborted) {
         res.write(
-          `data: ${JSON.stringify({ type: "error", error: "No response was received from the AI. Please try again." })}\n\n`,
+          `data: ${JSON.stringify({
+            type: "error",
+            error: "No response was received from the AI. Please try again.",
+            status: 502,
+            code: "EMPTY_RESPONSE",
+          })}\n\n`,
         );
       } else {
         res.write(`data: ${JSON.stringify({ type: "done" })}\n\n`);
@@ -1615,9 +1934,16 @@ router.post("/chat", requireAuth, aiRateLimit, async (req, res) => {
       const timeoutError = "AI response timed out. Please try again.";
       req.log?.warn({ err }, "Chat streaming timed out");
       if (!res.headersSent) {
-        res.status(408).json({ error: timeoutError });
+        res.status(408).json({ error: timeoutError, code: "TIMEOUT" });
       } else if (!res.writableEnded) {
-        res.write(`data: ${JSON.stringify({ type: "error", error: timeoutError })}\n\n`);
+        res.write(
+          `data: ${JSON.stringify({
+            type: "error",
+            error: timeoutError,
+            status: 408,
+            code: "TIMEOUT",
+          })}\n\n`,
+        );
         res.end();
       }
       return;
@@ -1627,11 +1953,21 @@ router.post("/chat", requireAuth, aiRateLimit, async (req, res) => {
       return;
     }
     req.log?.error({ err }, "Chat streaming error");
-    const { status, message: friendlyError } = classifyAiError(err);
+    const classified = classifyAiError(err);
     if (!res.headersSent) {
-      res.status(status).json({ error: friendlyError });
+      sendClassifiedErrorResponse(res, err);
     } else if (!res.writableEnded) {
-      res.write(`data: ${JSON.stringify({ type: "error", error: friendlyError })}\n\n`);
+      res.write(
+        `data: ${JSON.stringify({
+          type: "error",
+          error: classified.message,
+          status: classified.status,
+          code: classified.code,
+          ...(classified.retryAfterSeconds
+            ? { retryAfterSeconds: classified.retryAfterSeconds }
+            : {}),
+        })}\n\n`,
+      );
       res.end();
     }
   }

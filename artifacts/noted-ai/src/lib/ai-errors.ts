@@ -110,7 +110,14 @@ export function classifyAiActionError(
     };
   }
 
-  if (status === 429 || lower.includes('rate limit') || lower.includes('quota') || lower.includes('resource_exhausted')) {
+  if (
+    status === 429 ||
+    lower.includes('rate limit') ||
+    lower.includes('tokens per minute') ||
+    lower.includes('too many requests') ||
+    lower.includes('quota') ||
+    lower.includes('resource_exhausted')
+  ) {
     return {
       kind: 'rate_limit',
       title: 'AI quota or rate limit reached',
@@ -140,6 +147,7 @@ export function classifyAiActionError(
     lower.includes('api key') ||
     lower.includes('byok') ||
     lower.includes('no ai provider configured') ||
+    lower.includes('decrypted') ||
     lower.includes('unauthorized') ||
     lower.includes('missing key')
   ) {
@@ -152,6 +160,8 @@ export function classifyAiActionError(
   }
 
   if (
+    status === 408 ||
+    status === 504 ||
     lower === 'failed to fetch' ||
     lower.includes('failed to fetch') ||
     lower.includes('networkerror') ||
@@ -163,6 +173,24 @@ export function classifyAiActionError(
       kind: 'network',
       title: 'Connection interrupted',
       message: 'Could not reach the AI service. Check your connection and try again.',
+      retryable: true,
+    };
+  }
+
+  if (status === 503 || lower.includes('high demand') || lower.includes('unavailable') || lower.includes('overloaded')) {
+    return {
+      kind: 'server',
+      title: 'AI provider temporarily unavailable',
+      message: extracted,
+      retryable: true,
+    };
+  }
+
+  if (status === 404) {
+    return {
+      kind: 'server',
+      title: 'Selected AI model unavailable',
+      message: extracted,
       retryable: true,
     };
   }

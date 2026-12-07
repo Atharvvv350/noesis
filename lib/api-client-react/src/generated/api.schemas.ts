@@ -179,6 +179,7 @@ export interface AiActionInput {
 export interface AiActionResult {
   result: string;
   provider: string;
+  model?: string;
 }
 
 export type OcrFileRecordStatus = typeof OcrFileRecordStatus[keyof typeof OcrFileRecordStatus];

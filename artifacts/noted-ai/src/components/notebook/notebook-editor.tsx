@@ -639,7 +639,7 @@ export const NotebookEditor = memo(function NotebookEditor({
         });
         resultText = response.result;
         usedProvider = response.provider;
-        usedModel = (response as { model?: string }).model;
+        usedModel = response.model;
       }
 
       if (activeNoteIdRef.current !== targetNoteId) return;
@@ -791,6 +791,9 @@ export const NotebookEditor = memo(function NotebookEditor({
 
   const preferReplace =
     aiPreview?.action === 'improve' || aiPreview?.action === 'fix_grammar';
+  const previewProviderLabel = aiPreview
+    ? formatAiProviderLabel(aiPreview.provider, aiPreview.model)
+    : null;
   const lastUpdatedLabel = formatRelativeTimeSafe(selectedNote.updated_at);
 
   return (
@@ -1397,15 +1400,18 @@ export const NotebookEditor = memo(function NotebookEditor({
         {/* AI Action Preview (bound to source noteId with collapsible original context) */}
         {aiPreview && aiPreview.noteId === selectedNote.id && (
           <div className="preview-enter rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-primary flex items-center gap-1.5">
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                 AI Action: {aiPreview.actionLabel}
               </span>
-              <div className="ml-auto flex items-center gap-2">
-                {formatAiProviderLabel(aiPreview.provider, aiPreview.model) && (
-                  <span className="text-[11px] font-normal text-muted-foreground/85 tabular-nums">
-                    via {formatAiProviderLabel(aiPreview.provider, aiPreview.model)}
+              <div className="ml-auto flex items-center gap-2 min-w-0">
+                {previewProviderLabel && (
+                  <span
+                    className="truncate text-[11px] font-normal text-muted-foreground tabular-nums"
+                    title={`Generated via ${previewProviderLabel}`}
+                  >
+                    via {previewProviderLabel}
                   </span>
                 )}
                 <Button

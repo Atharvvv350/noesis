@@ -1,7 +1,14 @@
 import crypto from "crypto";
 import OpenAI from "openai";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { decrypt } from "./encrypt.js";
+import { decryptWithMetadata, encrypt } from "./encrypt.js";
+import { logger } from "./logger.js";
+import {
+  consumeApiKeyBudget,
+  estimateTextTokens,
+  hashApiKeyId,
+  reconcileApiKeyTokens,
+} from "./rateLimit.js";
 
 export type AiProvider = "gemini" | "openai" | "claude" | "ollama";
 export type AiProviderPreference = "auto" | AiProvider | "webllm";
@@ -33,11 +40,20 @@ export interface GeminiMessage {
   parts: GeminiPart[];
 }
 
-export const GEMINI_DEFAULT_MODEL = "gemini-flash-latest";
-export const GEMINI_LITE_MODEL = "gemini-3.5-flash-lite";
+export const GEMINI_DEFAULT_MODEL = "gemini-2.5-flash";
+export const GEMINI_LITE_MODEL = "gemini-2.5-flash-lite";
 export const GEMINI_FALLBACK_LITE_MODEL = "gemini-flash-lite-latest";
 export const GEMINI_STABLE_FLASH_MODEL = "gemini-2.5-flash";
 export const GEMINI_STABLE_LITE_MODEL = "gemini-2.5-flash-lite";
+export const GEMINI_FALLBACK_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-3-flash-preview",
+  "gemini-flash-latest",
+  "gemini-flash-lite-latest",
+  "gemini-2.0-flash",
+  "gemini-2.5-pro",
+] as const;
 export const OPENAI_DEFAULT_MODEL = "gpt-4o-mini";
 export const CLAUDE_DEFAULT_MODEL = "claude-sonnet-4-20250514";
 export const OLLAMA_DEFAULT_BASE_URL = "http://127.0.0.1:11434";
@@ -46,9 +62,49 @@ export const OLLAMA_DEFAULT_MODEL = "llama3.2";
 const QUERY_CACHE_TTL_MS = 30 * 60 * 1000;
 const QUERY_CACHE_MAX = 250;
 const EMBEDDING_BACKOFF_MS = 2 * 60 * 1000;
+const MODEL_CATALOG_TTL_MS = 30 * 60 * 1000;
+const MAX_GEMINI_FALLBACK_ATTEMPTS = 3;
 
 const queryEmbeddingCache = new Map<string, { embedding: number[]; expiresAt: number }>();
 const embeddingCooldownUntil = new Map<string, number>();
+const geminiCatalogCache = new Map<string, { models: string[]; expiresAt: number }>();
+const modelCooldownUntil = new Map<string, { until: number; hardDisabled?: boolean }>();
+
+export class AiProviderError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly provider?: AiProvider;
+  readonly model?: string;
+  readonly retryAfterSeconds?: number;
+
+  constructor(params: {
+    status: number;
+    code: string;
+    message: string;
+    provider?: AiProvider;
+    model?: string;
+    retryAfterSeconds?: number;
+  }) {
+    super(params.message);
+    this.name = "AiProviderError";
+    this.status = params.status;
+    this.code = params.code;
+    this.provider = params.provider;
+    this.model = params.model;
+    this.retryAfterSeconds = params.retryAfterSeconds;
+  }
+}
+
+export function getFallbackCloudProviders(
+  keys: ResolvedAiKeys,
+  excludeProvider?: AiProvider | null,
+): AiProvider[] {
+  const candidates: AiProvider[] = [];
+  if (keys.geminiKey && excludeProvider !== "gemini") candidates.push("gemini");
+  if (keys.openaiKey && excludeProvider !== "openai") candidates.push("openai");
+  if (keys.claudeKey && excludeProvider !== "claude") candidates.push("claude");
+  return candidates;
+}
 
 export function sha256(value: string): string {
   return crypto.createHash("sha256").update(value).digest("hex");
@@ -59,27 +115,41 @@ function getEnvKey(name: string): string | null {
   return val ? val : null;
 }
 
-function safeDecrypt(ciphertext: string | null | undefined): string | null {
-  if (!ciphertext) return null;
+function safeDecrypt(ciphertext: string | null | undefined): {
+  plaintext: string | null;
+  usedFallbackSecret: boolean;
+} {
+  if (!ciphertext) return { plaintext: null, usedFallbackSecret: false };
   try {
-    const decrypted = decrypt(ciphertext).trim();
-    return decrypted || null;
+    const result = decryptWithMetadata(ciphertext);
+    const trimmed = result.plaintext.trim();
+    return {
+      plaintext: trimmed || null,
+      usedFallbackSecret: result.usedFallbackSecret,
+    };
   } catch {
-    return null;
+    return { plaintext: null, usedFallbackSecret: false };
   }
 }
 
 function resolveStoredOrEnvKey(
   ciphertext: string | null | undefined,
   envName: string,
-): { key: string | null; decryptError: boolean } {
+  allowEnvFallbackOnDecryptError: boolean,
+): { key: string | null; decryptError: boolean; migratedCiphertext?: string } {
   if (ciphertext) {
-    const decrypted = safeDecrypt(ciphertext);
-    if (decrypted) {
-      return { key: decrypted, decryptError: false };
+    const { plaintext, usedFallbackSecret } = safeDecrypt(ciphertext);
+    if (plaintext) {
+      return {
+        key: plaintext,
+        decryptError: false,
+        ...(usedFallbackSecret ? { migratedCiphertext: encrypt(plaintext) } : {}),
+      };
     }
-    // Saved BYOK key exists but failed decryption; do not silently substitute a stale .env key
-    return { key: null, decryptError: true };
+    return {
+      key: allowEnvFallbackOnDecryptError ? getEnvKey(envName) : null,
+      decryptError: true,
+    };
   }
   return { key: getEnvKey(envName), decryptError: false };
 }
@@ -143,9 +213,38 @@ export async function resolveUserAiKeys(
       ? preferredRaw
       : "auto";
 
-  const geminiResolved = resolveStoredOrEnvKey(profile?.byok_gemini_key, "GEMINI_API_KEY");
-  const openaiResolved = resolveStoredOrEnvKey(profile?.byok_openai_key, "OPENAI_API_KEY");
-  const claudeResolved = resolveStoredOrEnvKey(profile?.byok_claude_key, "CLAUDE_API_KEY");
+  const allowEnvFallback =
+    preferredProvider === "auto" || preferredProvider === "webllm";
+
+  const geminiResolved = resolveStoredOrEnvKey(
+    profile?.byok_gemini_key,
+    "GEMINI_API_KEY",
+    allowEnvFallback,
+  );
+  const openaiResolved = resolveStoredOrEnvKey(
+    profile?.byok_openai_key,
+    "OPENAI_API_KEY",
+    allowEnvFallback,
+  );
+  const claudeResolved = resolveStoredOrEnvKey(
+    profile?.byok_claude_key,
+    "CLAUDE_API_KEY",
+    allowEnvFallback,
+  );
+
+  const migratedUpdates: Record<string, string> = {};
+  if (geminiResolved.migratedCiphertext) {
+    migratedUpdates.byok_gemini_key = geminiResolved.migratedCiphertext;
+  }
+  if (openaiResolved.migratedCiphertext) {
+    migratedUpdates.byok_openai_key = openaiResolved.migratedCiphertext;
+  }
+  if (claudeResolved.migratedCiphertext) {
+    migratedUpdates.byok_claude_key = claudeResolved.migratedCiphertext;
+  }
+  if (Object.keys(migratedUpdates).length > 0) {
+    void db.from("profiles").update(migratedUpdates).eq("id", userId);
+  }
 
   return {
     geminiKey: geminiResolved.key,
@@ -242,7 +341,7 @@ export function chunkText(text: string, maxWords = 400): string[] {
  */
 export async function generateEmbeddingsBatch(
   texts: string[],
-  keys?: { openaiKey?: string | null; geminiKey?: string | null },
+  keys?: { openaiKey?: string | null; geminiKey?: string | null; countTowardsRpm?: boolean },
 ): Promise<number[][]> {
   if (texts.length === 0) return [];
 
@@ -250,6 +349,14 @@ export async function generateEmbeddingsBatch(
   const activeGeminiKey = keys?.geminiKey ?? getEnvKey("GEMINI_API_KEY");
 
   if (activeOpenAiKey && !isEmbeddingCoolingDown(activeOpenAiKey)) {
+    const inputTokens = texts.reduce((sum, t) => sum + estimateTextTokens(t), 0);
+    const receipt = consumeApiKeyBudget({
+      apiKey: activeOpenAiKey,
+      provider: "openai",
+      estimatedInputTokens: inputTokens,
+      reservedOutputTokens: 0,
+      countTowardsRpm: keys?.countTowardsRpm,
+    });
     try {
       const client = new OpenAI({ apiKey: activeOpenAiKey });
       const response = await client.embeddings.create({
@@ -257,9 +364,17 @@ export async function generateEmbeddingsBatch(
         input: texts,
         dimensions: 1536,
       });
+      if (typeof response.usage?.total_tokens === "number") {
+        reconcileApiKeyTokens(receipt.keyId, receipt.reservedTokens, response.usage.total_tokens);
+      }
       const ordered = [...response.data].sort((a, b) => a.index - b.index);
       if (ordered.length !== texts.length) {
-        throw new Error("OpenAI returned mismatched embedding count.");
+        throw new AiProviderError({
+          status: 502,
+          code: "UPSTREAM_ERROR",
+          provider: "openai",
+          message: "OpenAI returned mismatched embedding count.",
+        });
       }
       return ordered.map((d) => d.embedding);
     } catch (err) {
@@ -271,11 +386,26 @@ export async function generateEmbeddingsBatch(
 
   if (activeGeminiKey) {
     if (isEmbeddingCoolingDown(activeGeminiKey)) {
-      throw new Error("Gemini embedding API is temporarily cooling down after a quota limit.");
+      throw new AiProviderError({
+        status: 429,
+        code: "QUOTA_EXCEEDED",
+        provider: "gemini",
+        retryAfterSeconds: Math.ceil(EMBEDDING_BACKOFF_MS / 1000),
+        message: "Gemini embedding API is temporarily cooling down after a quota limit.",
+      });
     }
 
+    const inputTokens = texts.reduce((sum, t) => sum + estimateTextTokens(t), 0);
+    const receipt = consumeApiKeyBudget({
+      apiKey: activeGeminiKey,
+      provider: "gemini",
+      estimatedInputTokens: inputTokens,
+      reservedOutputTokens: 0,
+      countTowardsRpm: keys?.countTowardsRpm,
+    });
+
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:batchEmbedContents?key=${encodeURIComponent(activeGeminiKey)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:batchEmbedContents?key=${encodeURIComponent(activeGeminiKey.trim())}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -292,15 +422,27 @@ export async function generateEmbeddingsBatch(
     const data = (await res.json().catch(() => null)) as any;
     if (!res.ok || data?.error) {
       const errMsg = data?.error?.message || `HTTP ${res.status}`;
-      if (res.status === 429 || res.status === 503 || isQuotaErrorMessage(errMsg)) {
+      const mapped = buildGeminiProviderError({
+        status: res.status,
+        rawMessage: errMsg,
+        model: "gemini-embedding-001",
+        retryAfterHeader: res.headers.get("retry-after"),
+      });
+      if (mapped.status === 429 || mapped.status === 503) {
         markEmbeddingQuotaHit(activeGeminiKey);
       }
-      throw new Error(`Gemini Embedding Error: ${errMsg}`);
+      throw mapped;
     }
 
     const embeddings = data?.embeddings;
     if (!Array.isArray(embeddings) || embeddings.length !== texts.length) {
-      throw new Error("Gemini returned invalid batch embedding format.");
+      throw new AiProviderError({
+        status: 502,
+        code: "UPSTREAM_ERROR",
+        provider: "gemini",
+        model: "gemini-embedding-001",
+        message: "Gemini returned invalid batch embedding format.",
+      });
     }
     return embeddings.map((item: any) => item.values as number[]);
   }
@@ -322,7 +464,10 @@ export async function generateEmbedding(
     return cached.embedding;
   }
 
-  const [vector] = await generateEmbeddingsBatch([text], keys);
+  const [vector] = await generateEmbeddingsBatch([text], {
+    ...keys,
+    countTowardsRpm: false,
+  });
   if (!vector) throw new Error("Empty embedding returned.");
 
   if (queryEmbeddingCache.size >= QUERY_CACHE_MAX) {
@@ -335,9 +480,18 @@ export async function generateEmbedding(
 
 type ThinkingConfigMode = "minimal" | "budget0" | "none";
 
-function getPreferredThinkingMode(model: string): ThinkingConfigMode {
+function getPreferredThinkingMode(model: string, _enableGoogleSearch?: boolean): ThinkingConfigMode {
+  // Aliases, 2.0, and lite models are safest without custom thinkingConfig overrides
+  if (
+    model.includes("2.0") ||
+    model.includes("lite") ||
+    model.endsWith("-latest")
+  ) {
+    return "none";
+  }
   if (model.includes("2.5")) return "budget0";
-  return "minimal";
+  if (model.includes("3")) return "minimal";
+  return "none";
 }
 
 function buildThinkingConfigForMode(mode: ThinkingConfigMode): Record<string, unknown> | undefined {
@@ -346,26 +500,324 @@ function buildThinkingConfigForMode(mode: ThinkingConfigMode): Record<string, un
   return undefined;
 }
 
-function isModelFallbackError(status: number, message: string): boolean {
-  if (
-    status === 429 ||
-    status === 404 ||
-    status === 500 ||
-    status === 502 ||
-    status === 503 ||
-    status === 504 ||
-    isQuotaErrorMessage(message)
-  ) {
-    return true;
+function parseRetryAfterSeconds(
+  retryAfterHeader: string | null | undefined,
+  message: string,
+): number | undefined {
+  if (retryAfterHeader) {
+    const numeric = Number.parseInt(retryAfterHeader.trim(), 10);
+    if (Number.isFinite(numeric) && numeric > 0) return numeric;
   }
+  const match = message.match(/retry\s+in\s+(\d+(?:\.\d+)?)\s*s/i);
+  if (match?.[1]) {
+    const secs = Math.ceil(Number.parseFloat(match[1]));
+    if (Number.isFinite(secs) && secs > 0) return secs;
+  }
+  return undefined;
+}
+
+function isGeminiInvalidKeyMessage(message: string): boolean {
   const lower = message.toLowerCase();
   return (
-    lower.includes("no longer available") ||
-    lower.includes("not found") ||
-    lower.includes("high demand") ||
-    lower.includes("unavailable") ||
-    lower.includes("overloaded")
+    lower.includes("api_key_invalid") ||
+    lower.includes("api key not valid") ||
+    lower.includes("api key expired") ||
+    lower.includes("invalid api key")
   );
+}
+
+function isGeminiPermissionMessage(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes("permission_denied") ||
+    lower.includes("permission denied") ||
+    lower.includes("reported as leaked") ||
+    lower.includes("billing must be enabled") ||
+    lower.includes("requires billing") ||
+    lower.includes("has not been used in project") ||
+    lower.includes("is disabled")
+  );
+}
+
+function buildGeminiProviderError(params: {
+  status: number;
+  rawMessage: string;
+  model?: string;
+  retryAfterHeader?: string | null;
+}): AiProviderError {
+  const msg = params.rawMessage.trim() || `Gemini request failed (${params.status})`;
+  const lower = msg.toLowerCase();
+  const retryAfterSeconds = parseRetryAfterSeconds(params.retryAfterHeader, msg);
+  const modelLabel = params.model?.trim() || "Gemini";
+
+  if (params.status === 401 || isGeminiInvalidKeyMessage(msg)) {
+    return new AiProviderError({
+      status: 401,
+      code: "INVALID_API_KEY",
+      provider: "gemini",
+      model: params.model,
+      message: "Gemini API key was rejected or expired. Check your key in Settings.",
+    });
+  }
+  if (params.status === 429 || isQuotaErrorMessage(msg)) {
+    const isZeroLimit = lower.includes("limit: 0") || lower.includes("limit:0");
+    return new AiProviderError({
+      status: 429,
+      code: "RATE_LIMIT_EXCEEDED",
+      provider: "gemini",
+      model: params.model,
+      retryAfterSeconds: retryAfterSeconds ?? 15,
+      message: isZeroLimit
+        ? `Gemini model "${modelLabel}" has no available free-tier quota on this API key. Retry or switch AI engines.`
+        : retryAfterSeconds
+          ? `Gemini quota or rate limit reached on ${modelLabel}. Wait about ${retryAfterSeconds}s or switch AI engines.`
+          : `Gemini quota or rate limit reached on ${modelLabel}. Wait a moment, check your plan usage, or switch AI engines.`,
+    });
+  }
+  if (params.status === 403 || isGeminiPermissionMessage(msg)) {
+    return new AiProviderError({
+      status: 403,
+      code: "PERMISSION_DENIED",
+      provider: "gemini",
+      model: params.model,
+      message: `Gemini API access denied: ${msg}`,
+    });
+  }
+  if (params.status === 404 || lower.includes("not found") || lower.includes("no longer available")) {
+    return new AiProviderError({
+      status: 404,
+      code: "MODEL_NOT_FOUND",
+      provider: "gemini",
+      model: params.model,
+      message: `Gemini model "${params.model ?? "unknown"}" is unavailable for this API key.`,
+    });
+  }
+  if (params.status === 503 || lower.includes("high demand") || lower.includes("overloaded") || lower.includes("unavailable")) {
+    return new AiProviderError({
+      status: 503,
+      code: "SERVICE_UNAVAILABLE",
+      provider: "gemini",
+      model: params.model,
+      retryAfterSeconds: retryAfterSeconds ?? 15,
+      message: "Google Gemini is temporarily experiencing high demand (503). Please retry or switch AI engines.",
+    });
+  }
+  if (params.status === 408 || params.status === 504 || lower.includes("timed out")) {
+    return new AiProviderError({
+      status: 504,
+      code: "TIMEOUT",
+      provider: "gemini",
+      model: params.model,
+      message: "Gemini took too long to respond. Please retry or switch AI engines.",
+    });
+  }
+  if (params.status >= 500) {
+    return new AiProviderError({
+      status: 502,
+      code: "UPSTREAM_ERROR",
+      provider: "gemini",
+      model: params.model,
+      message: `Gemini service error (${params.status}): ${msg}`,
+    });
+  }
+  return new AiProviderError({
+    status: 400,
+    code: "INVALID_REQUEST",
+    provider: "gemini",
+    model: params.model,
+    message: msg,
+  });
+}
+
+function isGeminiModelRetryable400(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes("thinking") ||
+    lower.includes("google_search") ||
+    lower.includes("search grounding") ||
+    lower.includes("grounding") ||
+    lower.includes("tool") ||
+    lower.includes("not supported") ||
+    lower.includes("unsupported")
+  );
+}
+
+function isModelFallbackStatus(status: number, message: string): boolean {
+  if (status === 401 || status === 403) return false;
+  if (status === 404 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504) {
+    return true;
+  }
+  if (status === 400 && isGeminiModelRetryable400(message)) {
+    return true;
+  }
+  return isQuotaErrorMessage(message);
+}
+
+function getModelCooldownKey(apiKey: string, model: string): string {
+  return `${hashApiKeyId(apiKey)}:${model}`;
+}
+
+function isModelCoolingDown(apiKey: string, model: string): boolean {
+  const entry = modelCooldownUntil.get(getModelCooldownKey(apiKey, model));
+  return entry ? Date.now() < entry.until : false;
+}
+
+function isModelHardDisabled(apiKey: string, model: string): boolean {
+  const entry = modelCooldownUntil.get(getModelCooldownKey(apiKey, model));
+  return Boolean(entry?.hardDisabled && Date.now() < entry.until);
+}
+
+function markModelCooldown(
+  apiKey: string,
+  model: string,
+  status: number,
+  retryAfterSeconds?: number,
+  rawMessage = "",
+): void {
+  const lower = rawMessage.toLowerCase();
+  const isZeroLimit = lower.includes("limit: 0") || lower.includes("limit:0");
+  const hardDisabled = status === 404 || status === 400 || isZeroLimit;
+  const durationMs = hardDisabled
+    ? 30 * 60 * 1000
+    : status === 429
+      ? Math.min(retryAfterSeconds ?? 15, 30) * 1000
+      : Math.min(retryAfterSeconds ?? 15, 30) * 1000;
+  modelCooldownUntil.set(getModelCooldownKey(apiKey, model), {
+    until: Date.now() + durationMs,
+    hardDisabled,
+  });
+}
+
+function isSuitableTextChatModel(id: string): boolean {
+  const lower = id.toLowerCase();
+  if (!lower.startsWith("gemini-")) return false;
+  return !(
+    lower.includes("embedding") ||
+    lower.includes("imagen") ||
+    lower.includes("veo") ||
+    lower.includes("tts") ||
+    lower.includes("audio") ||
+    lower.includes("robotics") ||
+    lower.includes("computer-use") ||
+    lower.includes("aqa")
+  );
+}
+
+/**
+ * Discover live models available for a specific Gemini API key (cached 30 min, 0 tokens).
+ * Eliminates 404 errors caused by deprecated or key-restricted model names.
+ */
+async function resolveGeminiCandidateModels(apiKey: string, requestedModel?: string): Promise<string[]> {
+  const trimmedKey = apiKey.trim();
+  const keyId = hashApiKeyId(trimmedKey);
+  const now = Date.now();
+
+  let availableIds: string[] | null = null;
+  const cached = geminiCatalogCache.get(keyId);
+  if (cached && cached.expiresAt > now) {
+    availableIds = cached.models;
+  } else {
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(trimmedKey)}`,
+        { signal: AbortSignal.timeout(4_000) },
+      );
+      if (resp.ok) {
+        const data = (await resp.json().catch(() => null)) as any;
+        const rawModels: any[] = Array.isArray(data?.models) ? data.models : [];
+        availableIds = rawModels
+          .filter(
+            (m) =>
+              Array.isArray(m?.supportedGenerationMethods) &&
+              m.supportedGenerationMethods.includes("generateContent"),
+          )
+          .map((m) => String(m?.name ?? "").replace(/^models\//, ""))
+          .filter(isSuitableTextChatModel);
+        if (availableIds.length > 0) {
+          geminiCatalogCache.set(keyId, {
+            models: availableIds,
+            expiresAt: now + MODEL_CATALOG_TTL_MS,
+          });
+        }
+      } else {
+        const errPayload = (await resp.json().catch(() => null)) as any;
+        const errMsg = String(errPayload?.error?.message ?? "");
+        if (resp.status === 401 || resp.status === 403 || isGeminiInvalidKeyMessage(errMsg) || isGeminiPermissionMessage(errMsg)) {
+          throw buildGeminiProviderError({
+            status: resp.status,
+            rawMessage: errMsg,
+            retryAfterHeader: resp.headers.get("retry-after"),
+          });
+        }
+      }
+    } catch (err) {
+      if (err instanceof AiProviderError) throw err;
+      // Ignore transient discovery errors and fall back to static list
+    }
+  }
+
+  const baseOrdered = Array.from(
+    new Set([
+      ...(requestedModel ? [requestedModel] : []),
+      ...GEMINI_FALLBACK_MODELS,
+    ]),
+  );
+
+  let merged: string[];
+  if (availableIds && availableIds.length > 0) {
+    const availableSet = new Set(availableIds);
+    const matchingOrdered = baseOrdered.filter((id) => availableSet.has(id));
+    const extraFlash = availableIds.filter(
+      (id) => !matchingOrdered.includes(id) && id.includes("flash"),
+    );
+    const combined = [...matchingOrdered, ...extraFlash];
+    merged = combined.length > 0 ? combined : availableIds.slice(0, 4);
+  } else {
+    merged = [...baseOrdered];
+  }
+
+  const hasConcreteFlash = merged.some(
+    (m) => m === "gemini-2.5-flash" || m === "gemini-3-flash-preview",
+  );
+  const deduped = hasConcreteFlash
+    ? merged.filter((m) => m !== "gemini-flash-latest" && m !== "gemini-flash-lite-latest")
+    : merged;
+  const usable = deduped.filter((m) => !isModelHardDisabled(trimmedKey, m));
+  const pool = usable.length > 0 ? usable : deduped;
+  const healthy = pool.filter((m) => !isModelCoolingDown(trimmedKey, m));
+  const softCooling = pool.filter((m) => isModelCoolingDown(trimmedKey, m));
+  return [...healthy, ...softCooling].slice(0, MAX_GEMINI_FALLBACK_ATTEMPTS);
+}
+
+/**
+ * Normalize Gemini conversation turns to prevent 400 BadRequest errors:
+ * - Drops empty/whitespace-only parts
+ * - Drops leading "model" turns
+ * - Merges adjacent turns sharing the same role so roles strictly alternate
+ */
+function normalizeGeminiContents(contents: GeminiMessage[]): GeminiMessage[] {
+  const normalized: GeminiMessage[] = [];
+
+  for (const item of contents) {
+    const role = item.role === "assistant" ? "model" : item.role === "model" ? "model" : "user";
+    const validParts = (item.parts ?? []).filter(
+      (p) => (typeof p.text === "string" && p.text.trim().length > 0) || Boolean(p.inlineData?.data),
+    );
+    if (validParts.length === 0) continue;
+
+    if (normalized.length === 0 && role === "model") {
+      continue;
+    }
+
+    const prev = normalized[normalized.length - 1];
+    if (prev && prev.role === role) {
+      prev.parts.push(...validParts);
+    } else {
+      normalized.push({ role, parts: [...validParts] });
+    }
+  }
+
+  return normalized;
 }
 
 function buildGeminiBody(params: {
@@ -379,14 +831,21 @@ function buildGeminiBody(params: {
   const thinkingConfig = params.thinkingMode
     ? buildThinkingConfigForMode(params.thinkingMode)
     : undefined;
+  const cleanContents = normalizeGeminiContents(params.contents);
+  if (cleanContents.length === 0) {
+    throw new AiProviderError({
+      status: 400,
+      code: "INVALID_REQUEST",
+      provider: "gemini",
+      model: params.model,
+      message: "Prompt content cannot be empty.",
+    });
+  }
   return {
-    ...(params.systemPrompt
-      ? { systemInstruction: { parts: [{ text: params.systemPrompt }] } }
+    ...(params.systemPrompt?.trim()
+      ? { systemInstruction: { parts: [{ text: params.systemPrompt.trim() }] } }
       : {}),
-    contents: params.contents.map((c) => ({
-      role: c.role === "assistant" ? "model" : c.role,
-      parts: c.parts,
-    })),
+    contents: cleanContents,
     ...(params.enableGoogleSearch ? { tools: [{ google_search: {} }] } : {}),
     generationConfig: {
       temperature: params.enableGoogleSearch ? 0.3 : 0.2,
@@ -394,6 +853,17 @@ function buildGeminiBody(params: {
       ...(thinkingConfig ? { thinkingConfig } : {}),
     },
   };
+}
+
+function estimateGeminiInputTokens(params: GeminiRequestParams): number {
+  let chars = params.systemPrompt?.length ?? 0;
+  for (const msg of params.contents) {
+    for (const part of msg.parts) {
+      if (part.text) chars += part.text.length;
+      if (part.inlineData?.data) chars += 1_024;
+    }
+  }
+  return Math.max(1, Math.ceil(chars / 4));
 }
 
 function extractGeminiText(payload: any): string {
@@ -431,9 +901,11 @@ interface GeminiRequestParams {
   disableThinking?: boolean;
   enableGoogleSearch?: boolean;
   signal?: AbortSignal;
+  _skipBudgetCheck?: boolean;
 }
 
-const GEMINI_FALLBACK_HEADER_TIMEOUT_MS = 8_000;
+const GEMINI_FALLBACK_HEADER_TIMEOUT_MS = 12_000;
+const GEMINI_WEB_SEARCH_HEADER_TIMEOUT_MS = 20_000;
 
 /**
  * Send a Gemini generateContent or streamGenerateContent request with automatic
@@ -442,28 +914,38 @@ const GEMINI_FALLBACK_HEADER_TIMEOUT_MS = 8_000;
 async function fetchGeminiWithModelFallback(
   params: GeminiRequestParams,
   endpointSuffix: "generateContent" | "streamGenerateContent?alt=sse",
-): Promise<globalThis.Response> {
-  const primaryModel = params.model ?? GEMINI_DEFAULT_MODEL;
-  const candidateModels = Array.from(
-    new Set([
-      primaryModel,
-      GEMINI_LITE_MODEL,
-      GEMINI_STABLE_FLASH_MODEL,
-      GEMINI_STABLE_LITE_MODEL,
-      GEMINI_FALLBACK_LITE_MODEL,
-    ]),
-  );
+): Promise<{
+  response: globalThis.Response;
+  model: string;
+  receipt: ReturnType<typeof consumeApiKeyBudget> | null;
+}> {
+  const trimmedKey = params.apiKey.trim();
+  const receipt = params._skipBudgetCheck
+    ? null
+    : consumeApiKeyBudget({
+        apiKey: trimmedKey,
+        provider: "gemini",
+        estimatedInputTokens: estimateGeminiInputTokens(params),
+        reservedOutputTokens: params.maxOutputTokens,
+      });
 
-  let lastErrorMessage = "Gemini request failed";
+  const headerTimeoutMs = params.enableGoogleSearch
+    ? GEMINI_WEB_SEARCH_HEADER_TIMEOUT_MS
+    : GEMINI_FALLBACK_HEADER_TIMEOUT_MS;
+  const candidateModels = await resolveGeminiCandidateModels(trimmedKey, params.model);
+  let lastError: AiProviderError | null = null;
+  const attemptedErrors: AiProviderError[] = [];
 
   for (let i = 0; i < candidateModels.length; i++) {
     const model = candidateModels[i]!;
     const hasMoreFallbacks = i < candidateModels.length - 1;
     const separator = endpointSuffix.includes("?") ? "&" : "?";
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:${endpointSuffix}${separator}key=${encodeURIComponent(params.apiKey)}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:${endpointSuffix}${separator}key=${encodeURIComponent(trimmedKey)}`;
 
-    const post = async (thinkingMode: ThinkingConfigMode) => {
-      // Bound header wait when another fallback model is available so a hung primary swaps fast
+    const attemptPost = async (
+      thinkingMode: ThinkingConfigMode,
+      useGoogleSearch = params.enableGoogleSearch,
+    ): Promise<globalThis.Response | null> => {
       const headerController = new AbortController();
       let timedOutOnHeaders = false;
       const onParentAbort = () => headerController.abort();
@@ -472,14 +954,21 @@ async function fetchGeminiWithModelFallback(
         ? setTimeout(() => {
             timedOutOnHeaders = true;
             headerController.abort();
-          }, GEMINI_FALLBACK_HEADER_TIMEOUT_MS)
+          }, headerTimeoutMs)
         : null;
 
       try {
         const resp = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(buildGeminiBody({ ...params, model, thinkingMode })),
+          body: JSON.stringify(
+            buildGeminiBody({
+              ...params,
+              model,
+              thinkingMode,
+              enableGoogleSearch: useGoogleSearch,
+            }),
+          ),
           signal: headerController.signal,
         });
         if (headerTimer) clearTimeout(headerTimer);
@@ -488,67 +977,156 @@ async function fetchGeminiWithModelFallback(
       } catch (err) {
         if (headerTimer) clearTimeout(headerTimer);
         params.signal?.removeEventListener("abort", onParentAbort);
-        if (timedOutOnHeaders && !params.signal?.aborted) {
-          throw new Error(`Model ${model} timed out while opening stream (503 fallback eligible)`);
+        if (params.signal?.aborted) throw err;
+        if (timedOutOnHeaders) {
+          lastError = new AiProviderError({
+            status: 504,
+            code: "TIMEOUT",
+            provider: "gemini",
+            model,
+            message: `Model ${model} timed out while opening stream`,
+          });
+        } else {
+          lastError = new AiProviderError({
+            status: 502,
+            code: "UPSTREAM_ERROR",
+            provider: "gemini",
+            model,
+            message: err instanceof Error ? err.message : "Gemini request failed",
+          });
         }
-        throw err;
+        markModelCooldown(trimmedKey, model, lastError.status, lastError.retryAfterSeconds);
+        return null;
       }
     };
 
     const preferredMode: ThinkingConfigMode = params.disableThinking
-      ? getPreferredThinkingMode(model)
+      ? getPreferredThinkingMode(model, params.enableGoogleSearch)
       : "none";
-    const alternateMode: ThinkingConfigMode | null = params.disableThinking
-      ? preferredMode === "minimal"
-        ? "budget0"
-        : "minimal"
-      : null;
 
-    let response: globalThis.Response;
-    try {
-      response = await post(preferredMode);
-    } catch (err) {
-      if (params.signal?.aborted || !hasMoreFallbacks) throw err;
-      lastErrorMessage = err instanceof Error ? err.message : "Gemini request timed out";
+    let response = await attemptPost(preferredMode);
+    if (!response) {
+      if (lastError) attemptedErrors.push(lastError);
+      if (!hasMoreFallbacks && lastError && attemptedErrors.length <= 1) throw lastError;
       continue;
     }
 
-    if (response.ok) return response;
+    if (response.ok) {
+      return { response, model, receipt };
+    }
 
     let payload = (await response.json().catch(() => null)) as any;
     let errMsg = String(payload?.error?.message ?? "");
 
-    if (params.disableThinking && errMsg.toLowerCase().includes("thinking")) {
-      const retryModes: ThinkingConfigMode[] = [
-        ...(alternateMode ? [alternateMode] : []),
-        "none",
-      ];
-      for (const mode of retryModes) {
-        response = await post(mode);
-        if (response.ok) return response;
+    // Retry once without thinkingConfig if the model rejected thinking settings with 400
+    if (response.status === 400 && preferredMode !== "none" && isGeminiModelRetryable400(errMsg)) {
+      const retryResp = await attemptPost("none");
+      if (!retryResp) {
+        if (!hasMoreFallbacks && lastError) throw lastError;
+        continue;
+      }
+      response = retryResp;
+      if (response.ok) {
+        return { response, model, receipt };
+      }
+      payload = (await response.json().catch(() => null)) as any;
+      errMsg = String(payload?.error?.message ?? "");
+    }
+
+    // If the final fallback model rejects google_search grounding with 400, retry once without tool search
+    if (
+      !hasMoreFallbacks &&
+      response.status === 400 &&
+      params.enableGoogleSearch &&
+      isGeminiModelRetryable400(errMsg)
+    ) {
+      const noSearchResp = await attemptPost("none", false);
+      if (noSearchResp?.ok) {
+        return { response: noSearchResp, model, receipt };
+      }
+      if (noSearchResp) {
+        response = noSearchResp;
         payload = (await response.json().catch(() => null)) as any;
         errMsg = String(payload?.error?.message ?? "");
-        if (!errMsg.toLowerCase().includes("thinking")) break;
       }
     }
 
-    lastErrorMessage = errMsg || `Gemini request failed (${response.status})`;
-    if (!isModelFallbackError(response.status, lastErrorMessage)) {
-      throw new Error(lastErrorMessage);
+    const rawRetryAfter = parseRetryAfterSeconds(response.headers.get("retry-after"), errMsg);
+    const mappedError = buildGeminiProviderError({
+      status: response.status,
+      rawMessage: errMsg,
+      model,
+      retryAfterHeader: response.headers.get("retry-after"),
+    });
+    lastError = mappedError;
+    attemptedErrors.push(mappedError);
+
+    logger.warn(
+      { model, status: response.status, code: mappedError.code, rawMessage: errMsg.slice(0, 240) },
+      "Gemini model attempt failed",
+    );
+
+    if (!isModelFallbackStatus(response.status, errMsg)) {
+      throw mappedError;
+    }
+
+    markModelCooldown(trimmedKey, model, mappedError.status, rawRetryAfter, errMsg);
+  }
+
+  if (attemptedErrors.length > 1) {
+    const preferredError =
+      attemptedErrors.find(
+        (e) =>
+          e.status === 429 &&
+          !e.message.toLowerCase().includes("no available free-tier quota"),
+      ) ??
+      attemptedErrors.find((e) => e.status === 503 || e.status === 504) ??
+      lastError;
+    const triedModels = attemptedErrors
+      .map((e) => e.model)
+      .filter((m): m is string => Boolean(m));
+    if (preferredError && triedModels.length > 1) {
+      throw new AiProviderError({
+        status: preferredError.status,
+        code: preferredError.code,
+        provider: "gemini",
+        model: preferredError.model,
+        retryAfterSeconds: preferredError.retryAfterSeconds,
+        message: `${preferredError.message} (Checked models: ${triedModels.join(", ")}.)`,
+      });
     }
   }
 
-  throw new Error(lastErrorMessage);
+  throw (
+    lastError ??
+    new AiProviderError({
+      status: 503,
+      code: "SERVICE_UNAVAILABLE",
+      provider: "gemini",
+      message: "All Gemini fallback models failed. Please try again in a moment.",
+    })
+  );
 }
 
 export async function callGeminiGenerateContent(
   params: GeminiRequestParams,
-): Promise<{ text: string; webCitations: WebCitation[] }> {
-  const response = await fetchGeminiWithModelFallback(params, "generateContent");
+): Promise<{ text: string; webCitations: WebCitation[]; model: string }> {
+  const { response, model, receipt } = await fetchGeminiWithModelFallback(params, "generateContent");
   const payload = (await response.json().catch(() => null)) as any;
+  const totalTokens = Number(payload?.usageMetadata?.totalTokenCount);
+  if (receipt && Number.isFinite(totalTokens) && totalTokens > 0) {
+    reconcileApiKeyTokens(receipt.keyId, receipt.reservedTokens, totalTokens);
+  }
+  const resolvedModel =
+    model.endsWith("-latest") &&
+    typeof payload?.modelVersion === "string" &&
+    payload.modelVersion.trim()
+      ? payload.modelVersion.trim()
+      : model;
   return {
     text: extractGeminiText(payload).trim(),
     webCitations: extractGeminiWebCitations(payload),
+    model: resolvedModel,
   };
 }
 
@@ -556,10 +1134,15 @@ export async function callGeminiGenerateContent(
 async function readSseEvents(
   body: ReadableStream<Uint8Array>,
   onEvent: (dataLines: string[]) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  const onAbort = () => {
+    void reader.cancel().catch(() => {});
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
 
   const emitBlock = (block: string) => {
     const dataLines = block
@@ -587,15 +1170,19 @@ async function readSseEvents(
     }
   };
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) {
-      buffer = (buffer + decoder.decode()).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-      processEvents(true);
-      break;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        buffer = (buffer + decoder.decode()).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+        processEvents(true);
+        break;
+      }
+      buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, "\n");
+      processEvents(false);
     }
-    buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, "\n");
-    processEvents(false);
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
   }
 }
 
@@ -616,49 +1203,122 @@ function parseGeminiSsePayloads(dataLines: string[]): unknown[] {
   }
 }
 
-/** Stream Gemini responses incrementally via streamGenerateContent?alt=sse with lite fallback */
+/** Stream Gemini responses incrementally via streamGenerateContent?alt=sse with non-stream fallback */
 export async function streamGeminiGenerateContent(
   params: GeminiRequestParams & {
     onToken: (text: string) => void;
     onWebCitations?: (citations: WebCitation[]) => void;
+    onModelResolved?: (model: string) => void;
   },
 ): Promise<void> {
-  const response = await fetchGeminiWithModelFallback(params, "streamGenerateContent?alt=sse");
-  if (!response.body) {
-    throw new Error("Gemini streaming failed: empty response body");
-  }
-
-  const seenWebUrls = new Set<string>();
   let emittedText = false;
 
-  await readSseEvents(response.body, (dataLines) => {
-    for (const parsed of parseGeminiSsePayloads(dataLines)) {
-      const errorMessage = (parsed as { error?: { message?: unknown } })?.error?.message;
-      if (typeof errorMessage === "string" && errorMessage.trim()) {
-        throw new Error(`Gemini streaming failed: ${errorMessage}`);
-      }
-
-      const token = extractGeminiText(parsed);
-      if (token) {
-        emittedText = true;
-        params.onToken(token);
-      }
-
-      if (params.onWebCitations) {
-        const newCitations = extractGeminiWebCitations(parsed).filter((c) => {
-          if (seenWebUrls.has(c.url)) return false;
-          seenWebUrls.add(c.url);
-          return true;
-        });
-        if (newCitations.length > 0) {
-          params.onWebCitations(newCitations);
-        }
-      }
+  try {
+    const { response, model, receipt } = await fetchGeminiWithModelFallback(
+      params,
+      "streamGenerateContent?alt=sse",
+    );
+    params.onModelResolved?.(model);
+    if (!response.body) {
+      throw new AiProviderError({
+        status: 502,
+        code: "UPSTREAM_ERROR",
+        provider: "gemini",
+        model,
+        message: "Gemini streaming failed: empty response body",
+      });
     }
-  });
 
-  if (!emittedText && !params.signal?.aborted) {
-    throw new Error("Gemini streaming failed: empty response from model");
+    const seenWebUrls = new Set<string>();
+    let observedTotalTokens = 0;
+    let resolvedModelVersion = model;
+
+    await readSseEvents(
+      response.body,
+      (dataLines) => {
+        for (const parsed of parseGeminiSsePayloads(dataLines)) {
+          const errObj = (parsed as { error?: { code?: unknown; message?: unknown } })?.error;
+          if (typeof errObj?.message === "string" && errObj.message.trim()) {
+            const errStatus = typeof errObj.code === "number" ? errObj.code : 502;
+            throw buildGeminiProviderError({
+              status: errStatus,
+              rawMessage: errObj.message,
+              model,
+            });
+          }
+
+          const modelVersion = (parsed as { modelVersion?: unknown })?.modelVersion;
+          if (
+            resolvedModelVersion.endsWith("-latest") &&
+            typeof modelVersion === "string" &&
+            modelVersion.trim() &&
+            modelVersion.trim() !== resolvedModelVersion
+          ) {
+            resolvedModelVersion = modelVersion.trim();
+            params.onModelResolved?.(resolvedModelVersion);
+          }
+
+          const totalTokens = Number((parsed as any)?.usageMetadata?.totalTokenCount);
+          if (Number.isFinite(totalTokens) && totalTokens > observedTotalTokens) {
+            observedTotalTokens = totalTokens;
+          }
+
+          const token = extractGeminiText(parsed);
+          if (token) {
+            emittedText = true;
+            params.onToken(token);
+          }
+
+          if (params.onWebCitations) {
+            const newCitations = extractGeminiWebCitations(parsed).filter((c) => {
+              if (seenWebUrls.has(c.url)) return false;
+              seenWebUrls.add(c.url);
+              return true;
+            });
+            if (newCitations.length > 0) {
+              params.onWebCitations(newCitations);
+            }
+          }
+        }
+      },
+      params.signal,
+    );
+
+    if (receipt && observedTotalTokens > 0) {
+      reconcileApiKeyTokens(receipt.keyId, receipt.reservedTokens, observedTotalTokens);
+    }
+
+    if (!emittedText && !params.signal?.aborted) {
+      throw new AiProviderError({
+        status: 502,
+        code: "UPSTREAM_ERROR",
+        provider: "gemini",
+        model,
+        message: "Gemini returned an empty response. Please try rephrasing or retrying.",
+      });
+    }
+  } catch (streamErr) {
+    const isAuthOrRateLimit =
+      (streamErr instanceof AiProviderError && [401, 403, 429].includes(streamErr.status)) ||
+      (streamErr as { status?: number })?.status === 429;
+
+    if (emittedText || params.signal?.aborted || isAuthOrRateLimit) {
+      throw streamErr;
+    }
+
+    // If streaming stalled or returned no text, fall back to standard generateContent (which AI Actions use)
+    const nonStreamResult = await callGeminiGenerateContent({
+      ...params,
+      _skipBudgetCheck: true,
+    });
+    params.onModelResolved?.(nonStreamResult.model);
+    if (nonStreamResult.webCitations.length > 0) {
+      params.onWebCitations?.(nonStreamResult.webCitations);
+    }
+    if (!nonStreamResult.text) {
+      throw streamErr;
+    }
+    params.onToken(nonStreamResult.text);
   }
 }
 
@@ -679,6 +1339,16 @@ export async function callClaudeMessages(params: {
   maxTokens: number;
   signal?: AbortSignal;
 }): Promise<string> {
+  const inputChars =
+    (params.systemPrompt?.length ?? 0) +
+    params.messages.reduce((sum, m) => sum + m.content.length, 0);
+  const receipt = consumeApiKeyBudget({
+    apiKey: params.apiKey,
+    provider: "claude",
+    estimatedInputTokens: Math.max(1, Math.ceil(inputChars / 4)),
+    reservedOutputTokens: params.maxTokens,
+  });
+
   const systemField = buildClaudeSystemField(params.systemPrompt);
   const response = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
@@ -698,7 +1368,20 @@ export async function callClaudeMessages(params: {
 
   const payload = (await response.json().catch(() => null)) as any;
   if (!response.ok) {
-    throw new Error(payload?.error?.message ?? `Claude request failed (${response.status})`);
+    throw new AiProviderError({
+      status: response.status,
+      code: response.status === 429 ? "RATE_LIMIT_EXCEEDED" : response.status === 401 ? "INVALID_API_KEY" : "UPSTREAM_ERROR",
+      provider: "claude",
+      model: CLAUDE_DEFAULT_MODEL,
+      retryAfterSeconds: parseRetryAfterSeconds(response.headers.get("retry-after"), ""),
+      message: payload?.error?.message ?? `Claude request failed (${response.status})`,
+    });
+  }
+
+  const totalTokens =
+    Number(payload?.usage?.input_tokens ?? 0) + Number(payload?.usage?.output_tokens ?? 0);
+  if (totalTokens > 0) {
+    reconcileApiKeyTokens(receipt.keyId, receipt.reservedTokens, totalTokens);
   }
 
   return (payload?.content ?? [])
@@ -715,7 +1398,18 @@ export async function streamClaudeMessages(params: {
   maxTokens: number;
   signal?: AbortSignal;
   onToken: (text: string) => void;
+  onModelResolved?: (model: string) => void;
 }): Promise<void> {
+  const inputChars =
+    (params.systemPrompt?.length ?? 0) +
+    params.messages.reduce((sum, m) => sum + m.content.length, 0);
+  consumeApiKeyBudget({
+    apiKey: params.apiKey,
+    provider: "claude",
+    estimatedInputTokens: Math.max(1, Math.ceil(inputChars / 4)),
+    reservedOutputTokens: params.maxTokens,
+  });
+
   const systemField = buildClaudeSystemField(params.systemPrompt);
   const response = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
@@ -736,14 +1430,23 @@ export async function streamClaudeMessages(params: {
 
   if (!response.ok || !response.body) {
     const payload = (await response.json().catch(() => null)) as any;
-    throw new Error(payload?.error?.message ?? `Claude streaming failed (${response.status})`);
+    throw new AiProviderError({
+      status: response.status,
+      code: response.status === 429 ? "RATE_LIMIT_EXCEEDED" : response.status === 401 ? "INVALID_API_KEY" : "UPSTREAM_ERROR",
+      provider: "claude",
+      model: CLAUDE_DEFAULT_MODEL,
+      retryAfterSeconds: parseRetryAfterSeconds(response.headers.get("retry-after"), ""),
+      message: payload?.error?.message ?? `Claude streaming failed (${response.status})`,
+    });
   }
 
   await readSseEvents(response.body, (dataLines) => {
     const joined = dataLines.join("\n");
     try {
       const parsed = JSON.parse(joined);
-      if (parsed?.type === "content_block_delta" && typeof parsed?.delta?.text === "string") {
+      if (parsed?.type === "message_start" && typeof parsed?.message?.model === "string") {
+        params.onModelResolved?.(parsed.message.model);
+      } else if (parsed?.type === "content_block_delta" && typeof parsed?.delta?.text === "string") {
         params.onToken(parsed.delta.text);
       }
     } catch {
@@ -758,6 +1461,14 @@ export async function callOpenAIChat(params: {
   maxTokens: number;
   signal?: AbortSignal;
 }): Promise<string> {
+  const inputChars = params.messages.reduce((sum, m) => sum + m.content.length, 0);
+  const receipt = consumeApiKeyBudget({
+    apiKey: params.apiKey,
+    provider: "openai",
+    estimatedInputTokens: Math.max(1, Math.ceil(inputChars / 4)),
+    reservedOutputTokens: params.maxTokens,
+  });
+
   const client = new OpenAI({ apiKey: params.apiKey });
   const resp = await client.chat.completions.create(
     {
@@ -768,6 +1479,9 @@ export async function callOpenAIChat(params: {
     },
     { signal: params.signal },
   );
+  if (typeof resp.usage?.total_tokens === "number") {
+    reconcileApiKeyTokens(receipt.keyId, receipt.reservedTokens, resp.usage.total_tokens);
+  }
   return resp.choices[0]?.message?.content?.trim() ?? "";
 }
 
@@ -779,19 +1493,32 @@ export interface OllamaStatus {
   error?: string;
 }
 
+export function isDedicatedOcrOllamaModel(modelName: string): boolean {
+  const lower = modelName.trim().toLowerCase();
+  if (!lower || isEmbeddingOnlyOllamaModel(lower)) return false;
+  return (
+    lower.includes("lightonocr") ||
+    lower.includes("olmocr") ||
+    lower.includes("deepseek-ocr") ||
+    lower.includes("paddleocr") ||
+    lower.includes("got-ocr") ||
+    /(?:^|[-_:/])ocr(?:$|[-_:/0-9])/i.test(lower)
+  );
+}
+
 export function isVisionCapableOllamaModel(modelName: string): boolean {
   const lower = modelName.trim().toLowerCase();
   if (!lower || isEmbeddingOnlyOllamaModel(lower)) return false;
 
   if (
+    isDedicatedOcrOllamaModel(lower) ||
     lower.includes("vision") ||
     lower.includes("llava") ||
     lower.includes("moondream") ||
     lower.includes("minicpm-v") ||
     lower.includes("pixtral") ||
     lower.includes("internvl") ||
-    lower.includes("olmocr") ||
-    lower.includes("deepseek-ocr") ||
+    lower.includes("granite-vision") ||
     /(?:^|[-_:/])vl(?:$|[-_:/0-9])/i.test(lower) ||
     /\d+vl(?:$|[:_-])/.test(lower) ||
     lower.startsWith("llama4")
@@ -838,7 +1565,7 @@ async function checkOllamaModelVision(
     if (res.ok) {
       const data = (await res.json().catch(() => null)) as any;
       if (Array.isArray(data?.capabilities)) {
-        return data.capabilities.includes("vision");
+        return data.capabilities.includes("vision") || isVisionCapableOllamaModel(modelName);
       }
       if (hasVisionFamily(data?.details?.families)) {
         return true;
@@ -944,10 +1671,45 @@ export async function resolveOllamaModel(baseUrl: string, requestedModel?: strin
 
   const status = await getOllamaStatus(baseUrl);
   if (status.available && status.models.length > 0) {
+    const generalChatModel = status.models.find(
+      (name) => !isEmbeddingOnlyOllamaModel(name) && !isDedicatedOcrOllamaModel(name),
+    );
+    if (generalChatModel) return generalChatModel;
     const chatModel = status.models.find((name) => !isEmbeddingOnlyOllamaModel(name));
     return chatModel ?? status.models[0]!;
   }
   return OLLAMA_DEFAULT_MODEL;
+}
+
+export async function resolveOllamaOcrModel(
+  baseUrl: string,
+  requestedOcrModel?: string | null,
+  requestedChatModel?: string | null,
+): Promise<string> {
+  if (requestedOcrModel?.trim()) return requestedOcrModel.trim();
+
+  const status = await getOllamaStatus(baseUrl);
+  if (status.available) {
+    const dedicatedOcr =
+      status.visionModels.find(isDedicatedOcrOllamaModel) ??
+      status.models.find(isDedicatedOcrOllamaModel);
+    if (dedicatedOcr) return dedicatedOcr;
+  }
+
+  const chat = requestedChatModel?.trim();
+  if (
+    chat &&
+    (isVisionCapableOllamaModel(chat) ||
+      (status.available && status.visionModels.includes(chat)))
+  ) {
+    return chat;
+  }
+
+  if (status.available && status.visionModels.length > 0) {
+    return status.visionModels[0]!;
+  }
+
+  return resolveOllamaModel(baseUrl, requestedChatModel);
 }
 
 function formatOllamaConnectionError(baseUrl: string, err: unknown): Error {

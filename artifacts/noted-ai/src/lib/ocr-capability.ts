@@ -19,19 +19,32 @@ function isEmbeddingOnlyOllamaModel(name: string): boolean {
   return lower.includes('embed') || lower.includes('minilm') || lower.includes('bge-');
 }
 
+export function isDedicatedOcrOllamaModel(modelName: string): boolean {
+  const lower = modelName.trim().toLowerCase();
+  if (!lower || isEmbeddingOnlyOllamaModel(lower)) return false;
+  return (
+    lower.includes('lightonocr') ||
+    lower.includes('olmocr') ||
+    lower.includes('deepseek-ocr') ||
+    lower.includes('paddleocr') ||
+    lower.includes('got-ocr') ||
+    /(?:^|[-_:/])ocr(?:$|[-_:/0-9])/i.test(lower)
+  );
+}
+
 export function isVisionCapableOllamaModel(modelName: string): boolean {
   const lower = modelName.trim().toLowerCase();
   if (!lower || isEmbeddingOnlyOllamaModel(lower)) return false;
 
   if (
+    isDedicatedOcrOllamaModel(lower) ||
     lower.includes('vision') ||
     lower.includes('llava') ||
     lower.includes('moondream') ||
     lower.includes('minicpm-v') ||
     lower.includes('pixtral') ||
     lower.includes('internvl') ||
-    lower.includes('olmocr') ||
-    lower.includes('deepseek-ocr') ||
+    lower.includes('granite-vision') ||
     /(?:^|[-_:/])vl(?:$|[-_:/0-9])/i.test(lower) ||
     /\d+vl(?:$|[:_-])/.test(lower) ||
     lower.startsWith('llama4')
@@ -54,20 +67,57 @@ export function resolveActiveOllamaModel(
   const explicit = configuredModel.trim();
   if (explicit) return explicit;
   if (probe?.available && probe.models.length > 0) {
-    const chatModel = probe.models.find((name) => !isEmbeddingOnlyOllamaModel(name));
-    return chatModel ?? probe.models[0] ?? null;
+    const generalChatModel = probe.models.find(
+      (name) => !isEmbeddingOnlyOllamaModel(name) && !isDedicatedOcrOllamaModel(name),
+    );
+    if (generalChatModel) return generalChatModel;
+    const nonEmbed = probe.models.find((name) => !isEmbeddingOnlyOllamaModel(name));
+    return nonEmbed ?? probe.models[0] ?? null;
   }
   return null;
+}
+
+export function resolveOcrOllamaModel(
+  configuredOcrModel: string | undefined,
+  configuredChatModel: string,
+  probe?: OllamaProbeSummary | null,
+): string | null {
+  const explicitOcr = configuredOcrModel?.trim();
+  if (explicitOcr) return explicitOcr;
+
+  const isVision = (name: string) =>
+    probe?.visionModels?.includes(name) || isVisionCapableOllamaModel(name);
+
+  if (probe?.available) {
+    const dedicatedOcr =
+      probe.visionModels?.find(isDedicatedOcrOllamaModel) ??
+      probe.models.find(isDedicatedOcrOllamaModel);
+    if (dedicatedOcr) return dedicatedOcr;
+  }
+
+  const chatModel = configuredChatModel.trim();
+  if (chatModel && isVision(chatModel)) {
+    return chatModel;
+  }
+
+  if (probe?.available) {
+    const anyVision =
+      probe.visionModels?.[0] ?? probe.models.find((name) => isVisionCapableOllamaModel(name));
+    if (anyVision) return anyVision;
+  }
+
+  return resolveActiveOllamaModel(configuredChatModel, probe);
 }
 
 export function resolveOcrCapability(params: {
   aiEngine: AiEnginePreference;
   ollamaModel: string;
+  ollamaOcrModel?: string;
   webLlmModel: string;
   ollamaStatus?: OllamaProbeSummary | null;
   isCheckingOllama?: boolean;
 }): OcrCapability {
-  const { aiEngine, ollamaModel, webLlmModel, ollamaStatus, isCheckingOllama } = params;
+  const { aiEngine, ollamaModel, ollamaOcrModel, webLlmModel, ollamaStatus, isCheckingOllama } = params;
 
   if (aiEngine === 'webllm') {
     const shortModel = webLlmModel.replace(/-q4f16_1-MLC$/i, '');
@@ -81,7 +131,7 @@ export function resolveOcrCapability(params: {
   }
 
   if (aiEngine === 'ollama') {
-    const activeModel = resolveActiveOllamaModel(ollamaModel, ollamaStatus);
+    const activeModel = resolveOcrOllamaModel(ollamaOcrModel, ollamaModel, ollamaStatus);
 
     if (isCheckingOllama && !ollamaStatus && !activeModel) {
       return {
@@ -95,6 +145,7 @@ export function resolveOcrCapability(params: {
 
     const supportsVision = (() => {
       if (!activeModel) return false;
+      if (isVisionCapableOllamaModel(activeModel)) return true;
       if (
         ollamaStatus?.available &&
         Array.isArray(ollamaStatus.visionModels) &&
@@ -102,7 +153,7 @@ export function resolveOcrCapability(params: {
       ) {
         return ollamaStatus.visionModels.includes(activeModel);
       }
-      return isVisionCapableOllamaModel(activeModel);
+      return false;
     })();
 
     if (!supportsVision) {
@@ -110,8 +161,8 @@ export function resolveOcrCapability(params: {
         ? `Ollama (${activeModel}) supports text only.`
         : 'No image-capable Ollama model detected.';
       const disabledReason = activeModel
-        ? `Document/image upload not supported by the model (${activeModel}). Select an image-capable model (such as llama3.2-vision, llava, or qwen2.5vl) or switch AI engine.`
-        : 'Document/image upload not supported by the model. Pull an image-capable Ollama model (such as llama3.2-vision or llava) or switch AI engine.';
+        ? `Document/image upload not supported by the model (${activeModel}). Select an OCR/vision model (such as lightonocr, llama3.2-vision, or llava) in Settings or switch AI engine.`
+        : 'Document/image upload not supported by the model. Pull an OCR/vision Ollama model (such as lightonocr, llama3.2-vision, or llava) or switch AI engine.';
       return {
         supported: false,
         supportsPdf: false,
